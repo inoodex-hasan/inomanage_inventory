@@ -661,7 +661,7 @@ class SuperAdminController extends Controller
                     @unlink($pubFile);
                 }
             }
-            $logoPath = $request->file('logo')->store('site', 'public');
+            $logoPath = app(\App\Services\ImageService::class)->storeAsWebp($request->file('logo'), 'site', 'public', 90);
             SiteSetting::set('logo_path', $logoPath);
 
             // Mirror to public/storage if public/storage is a real directory
@@ -698,7 +698,7 @@ class SuperAdminController extends Controller
                     @unlink($pubFile);
                 }
             }
-            $faviconPath = $request->file('favicon')->store('site', 'public');
+            $faviconPath = app(\App\Services\ImageService::class)->storeAsWebp($request->file('favicon'), 'site', 'public', 90);
             SiteSetting::set('favicon_path', $faviconPath);
 
             // Mirror to public/storage if public/storage is a real directory

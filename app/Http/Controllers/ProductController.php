@@ -215,7 +215,7 @@ class ProductController extends Controller
         unset($validated['initial_warehouse_id'], $validated['initial_stock_quantity'], $validated['initial_serials'], $validated['variants']);
 
         if ($request->hasFile('image')) {
-            $validated['image'] = $request->file('image')->store("products/{$teamId}", 'public');
+            $validated['image'] = app(\App\Services\ImageService::class)->storeAsWebp($request->file('image'), "products/{$teamId}");
         }
 
         $product = DB::transaction(function () use ($validated, $hasVariants, $variants, $initialWarehouseId, $initialStockQty, $initialSerials, $stockService, $serialService, $teamId) {
@@ -388,7 +388,7 @@ class ProductController extends Controller
             if ($product->image) {
                 \Illuminate\Support\Facades\Storage::disk('public')->delete($product->image);
             }
-            $validated['image'] = $request->file('image')->store("products/{$teamId}", 'public');
+            $validated['image'] = app(\App\Services\ImageService::class)->storeAsWebp($request->file('image'), "products/{$teamId}");
         } else {
             unset($validated['image']);
         }
