@@ -48,15 +48,34 @@ class HandleInertiaRequests extends Middleware
         $roles = [];
         $permissions = [];
         if ($user && $user->currentTeam) {
-            $cacheKey = "user_auth_rp_{$user->id}_{$user->current_team_id}";
-            $cached = \Illuminate\Support\Facades\Cache::remember($cacheKey, 300, function () use ($user) {
-                return [
-                    'roles' => $user->roles()->pluck('name')->toArray(),
-                    'permissions' => $user->getAllPermissions()->pluck('name')->toArray(),
-                ];
-            });
-            $roles = $cached['roles'] ?? [];
-            $permissions = $cached['permissions'] ?? [];
+            $team = $user->currentTeam;
+            if ($user->isSuperAdmin() || $user->ownsTeam($team)) {
+                $roles = [$user->isSuperAdmin() ? 'Super Admin' : 'Owner'];
+                $permissions = \App\Models\TenantRole::allPermissionKeys();
+            } else {
+                $cacheKey = "user_auth_rp_{$user->id}_{$user->current_team_id}";
+                $cached = \Illuminate\Support\Facades\Cache::remember($cacheKey, 300, function () use ($user, $team) {
+                    $pivot = \Illuminate\Support\Facades\DB::table('team_user')
+                        ->where('team_id', $team->id)
+                        ->where('user_id', $user->id)
+                        ->first(['role', 'tenant_role_id']);
+
+                    $roleName = $pivot?->role ?? 'staff';
+                    if ($pivot?->tenant_role_id) {
+                        $tRole = \App\Models\TenantRole::find($pivot->tenant_role_id);
+                        if ($tRole) {
+                            $roleName = $tRole->name;
+                        }
+                    }
+
+                    return [
+                        'roles' => [$roleName],
+                        'permissions' => \App\Http\Middleware\CheckTeamPermission::resolvePermissionsForUser($user->id, $team->id),
+                    ];
+                });
+                $roles = $cached['roles'] ?? [];
+                $permissions = $cached['permissions'] ?? [];
+            }
         }
 
         return [

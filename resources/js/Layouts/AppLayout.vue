@@ -55,6 +55,12 @@ const notificationMenuOpen = ref(false);
 const bannerDismissed = ref(false);
 const showLoginModal = ref(false);
 
+function can(permission) {
+    if (!permission) return true;
+    const perms = page.props.auth?.permissions || [];
+    return permission.split('|').some((p) => perms.includes(p.trim()));
+}
+
 function scrollToActiveNav(smooth = true) {
     nextTick(() => {
         if (!sidebarNav.value) return;
@@ -490,7 +496,9 @@ onUnmounted(() => {
                     <template v-else>
                         <!-- Standard Navigation -->
                         <Link 
-                            :href="route('dashboard')" 
+                            :href="can('dashboard.view') ? route('dashboard') : '#'"
+                            @click="(e) => !can('dashboard.view') && e.preventDefault()"
+                            :style="!can('dashboard.view') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                             :title="!isSidebarExpanded ? t('Dashboard') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -511,7 +519,9 @@ onUnmounted(() => {
                         <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                         <Link 
-                            :href="route('pos.index')" 
+                            :href="can('pos.access') ? route('pos.index') : '#'"
+                            @click="(e) => !can('pos.access') && e.preventDefault()"
+                            :style="!can('pos.access') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                             :title="!isSidebarExpanded ? t('POS Terminal') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -529,7 +539,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('quotations.index')" 
+                            :href="can('quotations.manage') ? route('quotations.index') : '#'"
+                            @click="(e) => !can('quotations.manage') && e.preventDefault()"
+                            :style="!can('quotations.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Quotations & Estimates') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -544,7 +556,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('sales.index')" 
+                            :href="can('sales.view|sales.manage') ? route('sales.index') : '#'"
+                            @click="(e) => !can('sales.view|sales.manage') && e.preventDefault()"
+                            :style="!can('sales.view|sales.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                             :title="!isSidebarExpanded ? t('Sales & Dispatches') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -559,7 +573,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('challans.index')" 
+                            :href="can('challans.manage') ? route('challans.index') : '#'"
+                            @click="(e) => !can('challans.manage') && e.preventDefault()"
+                            :style="!can('challans.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Delivery Challans') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -574,7 +590,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('dues.index')" 
+                            :href="can('customer_dues.manage') ? route('dues.index') : '#'"
+                            @click="(e) => !can('customer_dues.manage') && e.preventDefault()"
+                            :style="!can('customer_dues.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Customer Due Ledger') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -589,7 +607,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('returns.index')" 
+                            :href="can('returns.manage') ? route('returns.index') : '#'"
+                            @click="(e) => !can('returns.manage') && e.preventDefault()"
+                            :style="!can('returns.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Return Management') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -610,7 +630,9 @@ onUnmounted(() => {
                         <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                         <Link 
-                            :href="route('purchases.index')" 
+                            :href="can('purchases.manage') ? route('purchases.index') : '#'"
+                            @click="(e) => !can('purchases.manage') && e.preventDefault()"
+                            :style="!can('purchases.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Purchases & Inbound') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -625,7 +647,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('vendors.index')" 
+                            :href="can('vendors.manage') ? route('vendors.index') : '#'"
+                            @click="(e) => !can('vendors.manage') && e.preventDefault()"
+                            :style="!can('vendors.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Vendors & Suppliers') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -640,7 +664,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('vendor-dues.index')" 
+                            :href="can('vendor_dues.manage') ? route('vendor-dues.index') : '#'"
+                            @click="(e) => !can('vendor_dues.manage') && e.preventDefault()"
+                            :style="!can('vendor_dues.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Vendor Due Ledger') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -661,7 +687,9 @@ onUnmounted(() => {
                         <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                         <Link 
-                            :href="route('inventory.index')" 
+                            :href="can('inventory.view') ? route('inventory.index') : '#'"
+                            @click="(e) => !can('inventory.view') && e.preventDefault()"
+                            :style="!can('inventory.view') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                             :title="!isSidebarExpanded ? t('Stock & Inventory') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -676,7 +704,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('products.index')" 
+                            :href="can('products.manage') ? route('products.index') : '#'"
+                            @click="(e) => !can('products.manage') && e.preventDefault()"
+                            :style="!can('products.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Products & Catalog') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -691,7 +721,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('categories.index')" 
+                            :href="can('products.manage') ? route('categories.index') : '#'"
+                            @click="(e) => !can('products.manage') && e.preventDefault()"
+                            :style="!can('products.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Categories') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -706,7 +738,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('brands.index')" 
+                            :href="can('products.manage') ? route('brands.index') : '#'"
+                            @click="(e) => !can('products.manage') && e.preventDefault()"
+                            :style="!can('products.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Brands') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -721,7 +755,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('warehouses.index')" 
+                            :href="can('warehouses.manage') ? route('warehouses.index') : '#'"
+                            @click="(e) => !can('warehouses.manage') && e.preventDefault()"
+                            :style="!can('warehouses.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Branches & Outlets') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -736,7 +772,9 @@ onUnmounted(() => {
                         </Link>
 
                         <Link 
-                            :href="route('warranties.index')" 
+                            :href="can('warranties.manage') ? route('warranties.index') : '#'"
+                            @click="(e) => !can('warranties.manage') && e.preventDefault()"
+                            :style="!can('warranties.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                             :title="!isSidebarExpanded ? t('Serials & Warranties') : ''"
                             class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                             :class="[
@@ -757,7 +795,9 @@ onUnmounted(() => {
                     <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                     <Link 
-                        :href="route('services.index')" 
+                        :href="can('services.manage') ? route('services.index') : '#'"
+                        @click="(e) => !can('services.manage') && e.preventDefault()"
+                        :style="!can('services.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Services & Workshop') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -773,7 +813,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('projects.index')" 
+                        :href="can('projects.manage') ? route('projects.index') : '#'"
+                        @click="(e) => !can('projects.manage') && e.preventDefault()"
+                        :style="!can('projects.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Projects & Costing') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -794,7 +836,9 @@ onUnmounted(() => {
                     <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                     <Link 
-                        :href="route('employees.index')" 
+                        :href="can('employees.manage') ? route('employees.index') : '#'"
+                        @click="(e) => !can('employees.manage') && e.preventDefault()"
+                        :style="!can('employees.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Staff & Employees') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -809,7 +853,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('payroll.index')" 
+                        :href="can('payroll.manage') ? route('payroll.index') : '#'"
+                        @click="(e) => !can('payroll.manage') && e.preventDefault()"
+                        :style="!can('payroll.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Staff Payroll') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -830,7 +876,9 @@ onUnmounted(() => {
                     <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                     <Link 
-                        :href="route('bank-accounts.index')" 
+                        :href="can('bank_accounts.manage') ? route('bank-accounts.index') : '#'"
+                        @click="(e) => !can('bank_accounts.manage') && e.preventDefault()"
+                        :style="!can('bank_accounts.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Bank & MFS Accounts') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -845,7 +893,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('expenses.index')" 
+                        :href="can('expenses.manage') ? route('expenses.index') : '#'"
+                        @click="(e) => !can('expenses.manage') && e.preventDefault()"
+                        :style="!can('expenses.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Daily Expenses') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -860,7 +910,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('accounts.index')" 
+                        :href="can('accounts.view|accounts.manage') ? route('accounts.index') : '#'"
+                        @click="(e) => !can('accounts.view|accounts.manage') && e.preventDefault()"
+                        :style="!can('accounts.view|accounts.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Chart of Accounts') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -875,7 +927,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('journal.index')" 
+                        :href="can('journal.manage') ? route('journal.index') : '#'"
+                        @click="(e) => !can('journal.manage') && e.preventDefault()"
+                        :style="!can('journal.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Journal Entries') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -891,7 +945,9 @@ onUnmounted(() => {
 
                     <!-- Bank Reconciliation (Hidden for now)
                     <Link 
-                        :href="route('reconciliation.index')" 
+                        :href="can('bank_reconciliation.manage') ? route('reconciliation.index') : '#'"
+                        @click="(e) => !can('bank_reconciliation.manage') && e.preventDefault()"
+                        :style="!can('bank_reconciliation.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                         class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all"
                         :class="route().current('reconciliation.*') ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'"
                     >
@@ -903,7 +959,9 @@ onUnmounted(() => {
                     -->
 
                     <Link 
-                        :href="route('reports.trial-balance')" 
+                        :href="can('reports.financial') ? route('reports.trial-balance') : '#'"
+                        @click="(e) => !can('reports.financial') && e.preventDefault()"
+                        :style="!can('reports.financial') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                         :title="!isSidebarExpanded ? t('Trial Balance') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -918,7 +976,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('reports.profit-loss')" 
+                        :href="can('reports.financial') ? route('reports.profit-loss') : '#'"
+                        @click="(e) => !can('reports.financial') && e.preventDefault()"
+                        :style="!can('reports.financial') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                         :title="!isSidebarExpanded ? t('Profit & Loss') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -933,7 +993,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('reports.balance-sheet')" 
+                        :href="can('reports.financial') ? route('reports.balance-sheet') : '#'"
+                        @click="(e) => !can('reports.financial') && e.preventDefault()"
+                        :style="!can('reports.financial') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                         :title="!isSidebarExpanded ? t('Balance Sheet') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -948,7 +1010,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('reports.general-ledger')" 
+                        :href="can('reports.financial') ? route('reports.general-ledger') : '#'"
+                        @click="(e) => !can('reports.financial') && e.preventDefault()"
+                        :style="!can('reports.financial') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                         :title="!isSidebarExpanded ? t('General Ledger') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -969,7 +1033,9 @@ onUnmounted(() => {
                     <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                     <Link 
-                        :href="route('reports.index')" 
+                        :href="can('reports.general') ? route('reports.index') : '#'"
+                        @click="(e) => !can('reports.general') && e.preventDefault()"
+                        :style="!can('reports.general') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Reports & Valuation') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -990,7 +1056,9 @@ onUnmounted(() => {
                     <div v-else class="my-2 border-t border-slate-800/70 mx-1.5"></div>
 
                     <Link 
-                        :href="route('settings.company')" 
+                        :href="can('settings.company') ? route('settings.company') : '#'"
+                        @click="(e) => !can('settings.company') && e.preventDefault()"
+                        :style="!can('settings.company') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                         :title="!isSidebarExpanded ? t('Company & Branding') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -1006,7 +1074,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('subscription.index')" 
+                        :href="can('settings.subscription') ? route('subscription.index') : '#'"
+                        @click="(e) => !can('settings.subscription') && e.preventDefault()"
+                        :style="!can('settings.subscription') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Subscription & Billing') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -1021,7 +1091,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('settings.team')" 
+                        :href="can('team.manage') ? route('settings.team') : '#'"
+                        @click="(e) => !can('team.manage') && e.preventDefault()"
+                        :style="!can('team.manage') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                         :title="!isSidebarExpanded ? t('Team & Roles') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -1036,7 +1108,9 @@ onUnmounted(() => {
                     </Link>
 
                     <Link 
-                        :href="route('settings.order-charges.index')" 
+                        :href="can('settings.company') ? route('settings.order-charges.index') : '#'"
+                        @click="(e) => !can('settings.company') && e.preventDefault()"
+                        :style="!can('settings.company') ? 'opacity: 0.45; cursor: not-allowed;' : ''" 
                         :title="!isSidebarExpanded ? t('Additional Charges') : ''"
                         class="flex items-center rounded-xl text-xs font-semibold transition-all group overflow-hidden whitespace-nowrap"
                         :class="[
@@ -1481,11 +1555,12 @@ onUnmounted(() => {
                                     <span>{{ t('Profile Settings') }}</span>
                                 </Link>
 
-                                <!-- Tenant-scoped settings (only displayed when active tenant context exists) -->
-                                <template v-if="currentTeam">
+                                <!-- Tenant-scoped settings (only displayed for owners/admins with settings access) -->
+                                <template v-if="currentTeam && can('team.manage|settings.company|settings.subscription')">
                                     <Link 
-                                        :href="route('settings.company')" 
-                                        @click="topUserMenuOpen = false"
+                                        :href="can('settings.company') ? route('settings.company') : '#'"
+                                        @click="(e) => { if (!can('settings.company')) { e.preventDefault(); } else { topUserMenuOpen = false; } }"
+                                        :style="!can('settings.company') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                                         class="flex items-center gap-2 px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-indigo-600 font-medium transition cursor-pointer"
                                     >
                                         <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1504,8 +1579,9 @@ onUnmounted(() => {
                                         <span>{{ t('Team & Staff Roles') }}</span>
                                     </Link>
                                     <Link 
-                                        :href="route('settings.order-charges.index')" 
-                                        @click="topUserMenuOpen = false"
+                                        :href="can('settings.company') ? route('settings.order-charges.index') : '#'"
+                                        @click="(e) => { if (!can('settings.company')) { e.preventDefault(); } else { topUserMenuOpen = false; } }"
+                                        :style="!can('settings.company') ? 'opacity: 0.45; cursor: not-allowed;' : ''"
                                         class="flex items-center gap-2 px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-indigo-600 font-medium transition cursor-pointer"
                                     >
                                         <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">

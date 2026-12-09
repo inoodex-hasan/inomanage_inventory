@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { Head, useForm, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import ConfirmationModal from '@/Components/ConfirmationModal.vue';
+import Modal from '@/Components/Modal.vue';
 
 const props = defineProps({
     settings: Object,
@@ -87,6 +88,43 @@ function handleReportBgChange(e) {
         form.report_bg = file;
         reportBgPreview.value = URL.createObjectURL(file);
     }
+}
+
+const resetModuleOptions = [
+    { id: 'sales', label: 'Sales, POS, Quotations & Challans' },
+    { id: 'purchases', label: 'Purchase Orders' },
+    { id: 'inventory', label: 'Stock Levels, Movements & Serials' },
+    { id: 'customers', label: 'Customers' },
+    { id: 'suppliers', label: 'Suppliers / Vendors' },
+    { id: 'accounting', label: 'Accounting, Expenses & Bank Balances' },
+    { id: 'services', label: 'Workshop Service Tickets' },
+    { id: 'projects', label: 'Projects & Billing' },
+    { id: 'payroll', label: 'Payroll Records' },
+];
+
+const showResetModal = ref(false);
+const resetForm = useForm({
+    confirm_name: '',
+    password: '',
+    modules: resetModuleOptions.map(m => m.id),
+});
+
+function toggleAllResetModules() {
+    if (resetForm.modules.length === resetModuleOptions.length) {
+        resetForm.modules = [];
+    } else {
+        resetForm.modules = resetModuleOptions.map(m => m.id);
+    }
+}
+
+function submitResetWorkspace() {
+    resetForm.post(route('settings.company.reset-data'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            showResetModal.value = false;
+            resetForm.reset();
+        },
+    });
 }
 
 function submit() {
@@ -844,7 +882,114 @@ class="w-full text-sm font-mono px-3 py-2 bg-slate-50 border border-slate-200 ro
                     </button>
                 </div>
             </form>
+
+            <!-- Danger Zone: Reset Workspace Data -->
+            <div class="mt-8 rounded-2xl border border-rose-200 bg-rose-50/60 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h3 class="text-sm font-bold text-rose-900">Danger Zone — Reset Workspace Data</h3>
+                    <p class="text-xs text-rose-700 mt-1 max-w-2xl">
+                        Permanently delete all transactional data (sales, purchases, stock levels &amp; movements, customers, suppliers, expenses, accounting entries, projects, service tickets, and payrolls) for this workspace.
+                        <strong>Your Products catalog and Staff list will be preserved.</strong>
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    @click="showResetModal = true"
+                    class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                >
+                    Reset Workspace Data
+                </button>
+            </div>
         </div>
+
+        <!-- Reset Workspace Data Modal -->
+        <Modal :show="showResetModal" @close="showResetModal = false" max-width="md">
+            <form @submit.prevent="submitResetWorkspace" class="p-6 space-y-4">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Reset Workspace Data</h3>
+                        <p class="text-xs text-slate-500 mt-1">
+                            Select which data modules to permanently delete. Products and staff will remain intact.
+                        </p>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="block text-xs font-bold text-slate-700">Data to Remove</label>
+                        <button
+                            type="button"
+                            @click="toggleAllResetModules"
+                            class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                        >
+                            {{ resetForm.modules.length === resetModuleOptions.length ? 'Deselect All' : 'Select All' }}
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                        <label
+                            v-for="mod in resetModuleOptions"
+                            :key="mod.id"
+                            class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none"
+                        >
+                            <input
+                                type="checkbox"
+                                :value="mod.id"
+                                v-model="resetForm.modules"
+                                class="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                            />
+                            <span>{{ mod.label }}</span>
+                        </label>
+                    </div>
+                    <p v-if="resetForm.errors.modules" class="text-xs text-rose-600 mt-1">{{ resetForm.errors.modules }}</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">
+                        Type <span class="font-mono text-rose-600">{{ props.settings.name }}</span> to confirm
+                    </label>
+                    <input
+                        v-model="resetForm.confirm_name"
+                        type="text"
+                        required
+                        class="w-full text-xs px-3 py-2 bg-slate-50/70 border border-slate-200 rounded-xl focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                    />
+                    <p v-if="resetForm.errors.confirm_name" class="text-xs text-rose-600 mt-1">{{ resetForm.errors.confirm_name }}</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Your Account Password</label>
+                    <input
+                        v-model="resetForm.password"
+                        type="password"
+                        required
+                        class="w-full text-xs px-3 py-2 bg-slate-50/70 border border-slate-200 rounded-xl focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                    />
+                    <p v-if="resetForm.errors.password" class="text-xs text-rose-600 mt-1">{{ resetForm.errors.password }}</p>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button
+                        type="button"
+                        @click="showResetModal = false"
+                        class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        :disabled="resetForm.processing"
+                        class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                        {{ resetForm.processing ? 'Resetting...' : 'Confirm & Reset Data' }}
+                    </button>
+                </div>
+            </form>
+        </Modal>
 
         <!-- Remove Letterhead Confirmation Modal -->
         <ConfirmationModal

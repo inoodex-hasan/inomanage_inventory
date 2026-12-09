@@ -157,6 +157,31 @@ class DashboardController extends Controller
                 ->groupBy('status')
                 ->get();
 
+            // 10. Profit & Loss Summary (Revenue, COGS, Expenses, Net Profit)
+            $cogs = (float) DB::table('sales_order_items')
+                ->join('sales_orders', 'sales_order_items.sales_order_id', '=', 'sales_orders.id')
+                ->join('products', 'sales_order_items.product_id', '=', 'products.id')
+                ->where('sales_orders.team_id', $team->id)
+                ->whereIn('sales_orders.status', ['confirmed', 'dispatched', 'completed'])
+                ->sum(DB::raw('sales_order_items.quantity * COALESCE(sales_order_items.unit_cost, products.cost_price, 0)'));
+
+            $totalExpenses = \Illuminate\Support\Facades\Schema::hasTable('expenses')
+                ? (float) DB::table('expenses')->where('team_id', $team->id)->sum('amount')
+                : 0.0;
+
+            $grossProfit = round($totalSalesVolume - $cogs, 2);
+            $netProfit = round($grossProfit - $totalExpenses, 2);
+            $netMargin = $totalSalesVolume > 0 ? round(($netProfit / $totalSalesVolume) * 100, 1) : 0.0;
+
+            $profitAndLoss = [
+                'revenue'      => $totalSalesVolume,
+                'cogs'         => round($cogs, 2),
+                'gross_profit' => $grossProfit,
+                'expenses'     => round($totalExpenses, 2),
+                'net_profit'   => $netProfit,
+                'net_margin'   => $netMargin,
+            ];
+
             return [
                 'totalValuation'          => $totalValuation,
                 'totalProducts'           => $totalProducts,
@@ -170,6 +195,7 @@ class DashboardController extends Controller
                 'salesTrend'              => $salesTrend,
                 'categoryDistribution'    => $categoryDistribution,
                 'orderStatusDistribution' => $orderStatusDistribution,
+                'profitAndLoss'           => $profitAndLoss,
             ];
         });
 

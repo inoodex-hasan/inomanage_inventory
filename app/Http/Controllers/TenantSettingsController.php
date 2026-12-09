@@ -329,4 +329,123 @@ class TenantSettingsController extends Controller
             'Content-Disposition' => 'inline; filename="sample-report-preview.pdf"',
         ]);
     }
+
+    /**
+     * Reset all transactional data for the current tenant workspace,
+     * preserving products (catalog), staff/team members, warehouses,
+     * chart of accounts, and subscription.
+     */
+    public function resetWorkspaceData(Request $request)
+    {
+        $user = Auth::user();
+        $team = $user->currentTeam;
+
+        if (!$team) {
+            abort(403, 'No active tenant workspace selected.');
+        }
+
+        if (!$user->isSuperAdmin() && !$user->ownsTeam($team)) {
+            abort(403, 'Only the organization owner can reset workspace data.');
+        }
+
+        $validated = $request->validate([
+            'confirm_name' => ['required', 'string'],
+            'password' => ['required', 'current_password'],
+            'modules' => ['required', 'array', 'min:1'],
+            'modules.*' => ['string', 'in:sales,purchases,inventory,customers,suppliers,accounting,services,projects,payroll'],
+        ]);
+
+        if (trim($validated['confirm_name']) !== trim($team->name)) {
+            return back()->withErrors([
+                'confirm_name' => 'The organization name does not match.',
+            ]);
+        }
+
+        $teamId = $team->id;
+        $modules = $validated['modules'];
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($teamId, $modules) {
+            $schema = \Illuminate\Support\Facades\Schema::getFacadeRoot();
+            $db = \Illuminate\Support\Facades\DB::getFacadeRoot();
+
+            $deleteChildByParent = function (string $childTable, string $fk, string $parentTable) use ($schema, $db, $teamId) {
+                if ($schema->hasTable($childTable) && $schema->hasTable($parentTable)) {
+                    $db->table($childTable)
+                        ->whereIn($fk, $db->table($parentTable)->where('team_id', $teamId)->select('id'))
+                        ->delete();
+                }
+            };
+
+            $deleteByTeam = function (string $table) use ($schema, $db, $teamId) {
+                if ($schema->hasTable($table)) {
+                    $db->table($table)->where('team_id', $teamId)->delete();
+                }
+            };
+
+            if (in_array('sales', $modules, true)) {
+                $deleteChildByParent('product_return_items', 'product_return_id', 'product_returns');
+                $deleteByTeam('product_returns');
+                $deleteChildByParent('delivery_challan_items', 'delivery_challan_id', 'delivery_challans');
+                $deleteByTeam('delivery_challans');
+                $deleteChildByParent('quotation_items', 'quotation_id', 'quotations');
+                $deleteByTeam('quotations');
+                $deleteChildByParent('sales_order_items', 'sales_order_id', 'sales_orders');
+                $deleteByTeam('sales_orders');
+            }
+
+            if (in_array('purchases', $modules, true)) {
+                $deleteChildByParent('purchase_order_items', 'purchase_order_id', 'purchase_orders');
+                $deleteByTeam('purchase_orders');
+            }
+
+            if (in_array('services', $modules, true)) {
+                $deleteChildByParent('service_ticket_items', 'service_ticket_id', 'service_tickets');
+                $deleteByTeam('service_tickets');
+            }
+
+            if (in_array('projects', $modules, true)) {
+                $deleteChildByParent('project_items', 'project_id', 'projects');
+                $deleteChildByParent('project_costs', 'project_id', 'projects');
+                $deleteChildByParent('project_bills', 'project_id', 'projects');
+                $deleteByTeam('projects');
+            }
+
+            if (in_array('inventory', $modules, true)) {
+                $deleteByTeam('product_serials');
+                $deleteByTeam('stock_movements');
+                $deleteByTeam('stock_levels');
+            }
+
+            if (in_array('accounting', $modules, true)) {
+                $deleteChildByParent('journal_entry_lines', 'journal_entry_id', 'journal_entries');
+                $deleteByTeam('journal_entries');
+                $deleteByTeam('financial_transactions');
+                $deleteByTeam('bank_reconciliations');
+                $deleteByTeam('expenses');
+
+                if ($schema->hasTable('financial_accounts')) {
+                    $db->table('financial_accounts')
+                        ->where('team_id', $teamId)
+                        ->update(['current_balance' => 0]);
+                }
+            }
+
+            if (in_array('payroll', $modules, true)) {
+                $deleteByTeam('payrolls');
+            }
+
+            if (in_array('customers', $modules, true)) {
+                $deleteByTeam('customers');
+            }
+
+            if (in_array('suppliers', $modules, true)) {
+                $deleteByTeam('suppliers');
+            }
+        });
+
+        \Illuminate\Support\Facades\Cache::forget("tenant_dashboard_kpis_{$teamId}");
+        \Illuminate\Support\Facades\Cache::forget("sales_metrics_{$teamId}");
+
+        return redirect()->route('dashboard')->with('success', 'Selected workspace data has been reset. Products and staff were preserved.');
+    }
 }

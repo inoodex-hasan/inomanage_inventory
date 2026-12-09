@@ -27,6 +27,7 @@ use App\Http\Controllers\SalesOrderController;
 use App\Http\Controllers\ServiceTicketController;
 use App\Http\Controllers\SuperAdminController;
 use App\Http\Controllers\TeamMemberController;
+use App\Http\Controllers\TenantRoleController;
 use App\Http\Controllers\TenantSettingsController;
 use App\Http\Controllers\TenantSubscriptionController;
 use App\Http\Controllers\VendorController;
@@ -111,7 +112,7 @@ Route::middleware([
     'verified',
 ])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-    Route::get('/warehouses', [WarehouseController::class, 'index'])->name('warehouses.index');
+    Route::get('/warehouses', [WarehouseController::class, 'index'])->middleware('team.permission:warehouses.manage')->name('warehouses.index');
     Route::post('/warehouses', [WarehouseController::class, 'store'])->name('warehouses.store');
     Route::put('/warehouses/{warehouse}', [WarehouseController::class, 'update'])->name('warehouses.update');
     Route::delete('/warehouses/{warehouse}', [WarehouseController::class, 'destroy'])->name('warehouses.destroy');
@@ -119,12 +120,12 @@ Route::middleware([
     Route::get('/warehouses/{warehouse}/inspect', [WarehouseController::class, 'inspect'])->name('warehouses.inspect');
 
     // Dedicated Real-Time Inventory & Stock Balances
-    Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+    Route::get('/inventory', [InventoryController::class, 'index'])->middleware('team.permission:inventory.view')->name('inventory.index');
     Route::post('/inventory/adjust', [InventoryController::class, 'adjust'])->name('inventory.adjust');
     Route::post('/inventory/transfer', [InventoryController::class, 'transfer'])->name('inventory.transfer');
 
-    Route::get('/products', [ProductController::class, 'index'])->name('products.index');
-    Route::get('/products/create', [ProductController::class, 'create'])->name('products.create');
+    Route::get('/products', [ProductController::class, 'index'])->middleware('team.permission:products.manage')->name('products.index');
+    Route::get('/products/create', [ProductController::class, 'create'])->middleware('team.permission:products.manage')->name('products.create');
     Route::post('/products', [ProductController::class, 'store'])->name('products.store');
     Route::get('/products/export', [ProductController::class, 'export'])->name('products.export');
     Route::post('/products/import', [ProductController::class, 'import'])->name('products.import');
@@ -147,26 +148,26 @@ Route::middleware([
     Route::get('/products/{product}/inspect', [ProductController::class, 'inspectStock'])->name('products.inspect');
 
     // Categories Management & Dedicated Page
-    Route::get('/categories', [ProductCategoryController::class, 'index'])->name('categories.index');
+    Route::get('/categories', [ProductCategoryController::class, 'index'])->middleware('team.permission:products.manage')->name('categories.index');
     Route::post('/categories', [ProductCategoryController::class, 'store'])->name('categories.store');
     Route::put('/categories/{category}', [ProductCategoryController::class, 'update'])->name('categories.update');
     Route::delete('/categories/{category}', [ProductCategoryController::class, 'destroy'])->name('categories.destroy');
 
     // Brands Management & Dedicated Page
-    Route::get('/brands', [BrandController::class, 'index'])->name('brands.index');
+    Route::get('/brands', [BrandController::class, 'index'])->middleware('team.permission:products.manage')->name('brands.index');
     Route::post('/brands', [BrandController::class, 'store'])->name('brands.store');
     Route::put('/brands/{brand}', [BrandController::class, 'update'])->name('brands.update');
     Route::delete('/brands/{brand}', [BrandController::class, 'destroy'])->name('brands.destroy');
     // Vendors & Procurement Partners
-    Route::get('/vendors', [VendorController::class, 'index'])->name('vendors.index');
+    Route::get('/vendors', [VendorController::class, 'index'])->middleware('team.permission:vendors.manage')->name('vendors.index');
     Route::post('/vendors', [VendorController::class, 'store'])->name('vendors.store');
     Route::put('/vendors/{vendor}', [VendorController::class, 'update'])->name('vendors.update');
     Route::post('/vendors/{vendor}/toggle-active', [VendorController::class, 'toggleActive'])->name('vendors.toggle-active');
     Route::delete('/vendors/{vendor}', [VendorController::class, 'destroy'])->name('vendors.destroy');
 
     // Purchase Orders & Inbound Stock
-    Route::get('/purchases', [PurchaseOrderController::class, 'index'])->name('purchases.index');
-    Route::get('/purchases/create', [PurchaseOrderController::class, 'create'])->name('purchases.create');
+    Route::get('/purchases', [PurchaseOrderController::class, 'index'])->middleware('team.permission:purchases.manage')->name('purchases.index');
+    Route::get('/purchases/create', [PurchaseOrderController::class, 'create'])->middleware('team.permission:purchases.manage')->name('purchases.create');
     Route::post('/purchases', [PurchaseOrderController::class, 'store'])->name('purchases.store');
     Route::get('/purchases/{order}/edit', [PurchaseOrderController::class, 'edit'])->name('purchases.edit');
     Route::put('/purchases/{order}', [PurchaseOrderController::class, 'update'])->name('purchases.update');
@@ -177,12 +178,12 @@ Route::middleware([
     Route::post('/purchases/{order}/pay', [PurchaseOrderController::class, 'pay'])->name('purchases.pay');
 
     // Vendor Dues & Payables
-    Route::get('/vendor-dues', [VendorDueController::class, 'index'])->name('vendor-dues.index');
+    Route::get('/vendor-dues', [VendorDueController::class, 'index'])->middleware('team.permission:vendor_dues.manage')->name('vendor-dues.index');
     Route::post('/vendor-dues/pay', [VendorDueController::class, 'pay'])->name('vendor-dues.pay');
 
     // Outbound Sales & POS
-    Route::get('/sales', [SalesOrderController::class, 'index'])->name('sales.index');
-    Route::get('/sales/create', [SalesOrderController::class, 'create'])->name('sales.create');
+    Route::get('/sales', [SalesOrderController::class, 'index'])->middleware('team.permission:sales.view|sales.manage')->name('sales.index');
+    Route::get('/sales/create', [SalesOrderController::class, 'create'])->middleware('team.permission:sales.manage')->name('sales.create');
     Route::post('/sales', [SalesOrderController::class, 'store'])->name('sales.store');
     Route::post('/sales/{order}/confirm', [SalesOrderController::class, 'confirm'])->name('sales.confirm');
     Route::post('/sales/{order}/dispatch', [SalesOrderController::class, 'dispatchOrder'])->name('sales.dispatch');
@@ -191,15 +192,15 @@ Route::middleware([
     Route::post('/sales/{order}/pay', [SalesOrderController::class, 'pay'])->name('sales.pay');
 
     // Point of Sale (POS) Terminal
-    Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
+    Route::get('/pos', [PosController::class, 'index'])->middleware('team.permission:pos.access')->name('pos.index');
     Route::post('/pos/store', [PosController::class, 'store'])->name('pos.store');
     Route::post('/pos/customer/store', [PosController::class, 'storeCustomer'])->name('pos.customer.store');
-    Route::get('/pos/invoice/{order?}', [PosController::class, 'invoice'])->name('pos.invoice');
+    Route::get('/pos/invoice/{order?}', [PosController::class, 'invoice'])->middleware('team.permission:pos.access')->name('pos.invoice');
 
 
 
     // Quotations & Estimates
-    Route::get('/quotations', [QuotationController::class, 'index'])->name('quotations.index');
+    Route::get('/quotations', [QuotationController::class, 'index'])->middleware('team.permission:quotations.manage')->name('quotations.index');
     Route::get('/quotations/create', [QuotationController::class, 'create'])->name('quotations.create');
     Route::post('/quotations', [QuotationController::class, 'store'])->name('quotations.store');
     Route::get('/quotations/{quotation}/edit', [QuotationController::class, 'edit'])->name('quotations.edit');
@@ -208,7 +209,7 @@ Route::middleware([
     Route::delete('/quotations/{quotation}', [QuotationController::class, 'destroy'])->name('quotations.destroy');
 
     // Delivery Challans & Dispatch Logistics
-    Route::get('/challans', [DeliveryChallanController::class, 'index'])->name('challans.index');
+    Route::get('/challans', [DeliveryChallanController::class, 'index'])->middleware('team.permission:challans.manage')->name('challans.index');
     Route::get('/challans/create', [DeliveryChallanController::class, 'create'])->name('challans.create');
     Route::post('/challans', [DeliveryChallanController::class, 'store'])->name('challans.store');
     Route::get('/challans/{challan}/edit', [DeliveryChallanController::class, 'edit'])->name('challans.edit');
@@ -217,31 +218,31 @@ Route::middleware([
     Route::delete('/challans/{challan}', [DeliveryChallanController::class, 'destroy'])->name('challans.destroy');
 
     // Customer Dues & Receivables Ledger
-    Route::get('/dues', [CustomerDueController::class, 'index'])->name('dues.index');
+    Route::get('/dues', [CustomerDueController::class, 'index'])->middleware('team.permission:customer_dues.manage')->name('dues.index');
     Route::post('/dues/pay', [CustomerDueController::class, 'pay'])->name('dues.pay');
     Route::post('/dues/customer', [CustomerDueController::class, 'storeCustomer'])->name('dues.customer.store');
     Route::put('/dues/customer/{customer}', [CustomerDueController::class, 'updateCustomer'])->name('dues.customer.update');
 
     // Customer Returns & RMA Workflows
-    Route::get('/returns', [ProductReturnController::class, 'index'])->name('returns.index');
+    Route::get('/returns', [ProductReturnController::class, 'index'])->middleware('team.permission:returns.manage')->name('returns.index');
     Route::post('/returns', [ProductReturnController::class, 'store'])->name('returns.store');
     Route::post('/returns/{return}/approve', [ProductReturnController::class, 'approve'])->name('returns.approve');
     Route::post('/returns/{return}/reject', [ProductReturnController::class, 'reject'])->name('returns.reject');
     Route::post('/returns/{return}/complete', [ProductReturnController::class, 'complete'])->name('returns.complete');
 
     // Serials & Warranty Center
-    Route::get('/warranties', [WarrantyController::class, 'index'])->name('warranties.index');
+    Route::get('/warranties', [WarrantyController::class, 'index'])->middleware('team.permission:warranties.manage')->name('warranties.index');
     Route::post('/warranties/{serial}/defective', [WarrantyController::class, 'markDefective'])->name('warranties.defective');
     Route::post('/warranties/{serial}/claim', [WarrantyController::class, 'claimWarranty'])->name('warranties.claim');
     Route::get('/warranties/available-replacements/{product}', [WarrantyController::class, 'availableReplacements'])->name('warranties.available-replacements');
     Route::post('/serials/check-uniqueness', [WarrantyController::class, 'checkUniqueness'])->name('serials.check-uniqueness');
 
     // Workshop & Repair Service Management
-    Route::get('/services', [ServiceTicketController::class, 'index'])->name('services.index');
-    Route::get('/services/create', [ServiceTicketController::class, 'create'])->name('services.create');
+    Route::get('/services', [ServiceTicketController::class, 'index'])->middleware('team.permission:services.manage')->name('services.index');
+    Route::get('/services/create', [ServiceTicketController::class, 'create'])->middleware('team.permission:services.manage')->name('services.create');
     Route::post('/services', [ServiceTicketController::class, 'store'])->name('services.store');
-    Route::get('/services/{ticket}', [ServiceTicketController::class, 'show'])->name('services.show');
-    Route::get('/services/{ticket}/edit', [ServiceTicketController::class, 'edit'])->name('services.edit');
+    Route::get('/services/{ticket}', [ServiceTicketController::class, 'show'])->middleware('team.permission:services.manage')->name('services.show');
+    Route::get('/services/{ticket}/edit', [ServiceTicketController::class, 'edit'])->middleware('team.permission:services.manage')->name('services.edit');
     Route::put('/services/{ticket}', [ServiceTicketController::class, 'update'])->name('services.update');
     Route::post('/services/{ticket}/parts', [ServiceTicketController::class, 'addPart'])->name('services.parts.add');
     Route::delete('/services/{ticket}/parts/{item}', [ServiceTicketController::class, 'removePart'])->name('services.parts.remove');
@@ -250,11 +251,11 @@ Route::middleware([
     Route::delete('/services/{ticket}', [ServiceTicketController::class, 'destroy'])->name('services.destroy');
 
     // Project Costing & Client Billing
-    Route::get('/projects', [ProjectController::class, 'index'])->name('projects.index');
-    Route::get('/projects/create', [ProjectController::class, 'create'])->name('projects.create');
+    Route::get('/projects', [ProjectController::class, 'index'])->middleware('team.permission:projects.manage')->name('projects.index');
+    Route::get('/projects/create', [ProjectController::class, 'create'])->middleware('team.permission:projects.manage')->name('projects.create');
     Route::post('/projects', [ProjectController::class, 'store'])->name('projects.store');
-    Route::get('/projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
-    Route::get('/projects/{project}/edit', [ProjectController::class, 'edit'])->name('projects.edit');
+    Route::get('/projects/{project}', [ProjectController::class, 'show'])->middleware('team.permission:projects.manage')->name('projects.show');
+    Route::get('/projects/{project}/edit', [ProjectController::class, 'edit'])->middleware('team.permission:projects.manage')->name('projects.edit');
     Route::put('/projects/{project}', [ProjectController::class, 'update'])->name('projects.update');
     Route::post('/projects/{project}/items', [ProjectController::class, 'addItem'])->name('projects.items.add');
     Route::delete('/projects/{project}/items/{item}', [ProjectController::class, 'removeItem'])->name('projects.items.remove');
@@ -266,18 +267,18 @@ Route::middleware([
     Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
 
     // Staff & HR Management
-    Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
+    Route::get('/employees', [EmployeeController::class, 'index'])->middleware('team.permission:employees.manage')->name('employees.index');
     Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
     Route::put('/employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
     Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 
     // Monthly Payroll & Salary Slips
-    Route::get('/payroll', [PayrollController::class, 'index'])->name('payroll.index');
+    Route::get('/payroll', [PayrollController::class, 'index'])->middleware('team.permission:payroll.manage')->name('payroll.index');
     Route::post('/payroll/generate', [PayrollController::class, 'generate'])->name('payroll.generate');
     Route::post('/payroll/{payroll}/pay', [PayrollController::class, 'markPaid'])->name('payroll.pay');
     Route::delete('/payroll/{payroll}', [PayrollController::class, 'destroy'])->name('payroll.destroy');
 
-    Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports', [ReportController::class, 'index'])->middleware('team.permission:reports.general')->name('reports.index');
     Route::get('/reports/pdf', [ReportController::class, 'downloadPdf'])->name('reports.pdf');
     Route::get('/reports/excel', [ReportController::class, 'downloadExcel'])->name('reports.excel');
 
@@ -285,16 +286,17 @@ Route::middleware([
     Route::get('/user/profile', [UserProfileController::class, 'show'])->name('profile.show');
 
     // Tenant Company Settings & Branding
-    Route::get('/settings/company', [TenantSettingsController::class, 'index'])->name('settings.company');
+    Route::get('/settings/company', [TenantSettingsController::class, 'index'])->middleware('team.permission:settings.company')->name('settings.company');
     Route::put('/settings/company', [TenantSettingsController::class, 'update'])->name('settings.company.update');
     Route::post('/settings/company', [TenantSettingsController::class, 'update'])->name('settings.company.update.post');
     Route::post('/settings/company/remove-invoice-bg', [TenantSettingsController::class, 'removeInvoiceBg'])->name('settings.company.remove-invoice-bg');
     Route::post('/settings/company/remove-report-bg', [TenantSettingsController::class, 'removeReportBg'])->name('settings.company.remove-report-bg');
     Route::get('/settings/company/preview-invoice-bg', [TenantSettingsController::class, 'previewInvoiceBg'])->name('settings.company.preview-invoice-bg');
     Route::get('/settings/company/preview-report-bg', [TenantSettingsController::class, 'previewReportBg'])->name('settings.company.preview-report-bg');
+    Route::post('/settings/company/reset-data', [TenantSettingsController::class, 'resetWorkspaceData'])->name('settings.company.reset-data');
 
     // Order Custom Charges & Landed Costs
-    Route::get('/settings/order-charges', [\App\Http\Controllers\OrderChargeFieldController::class, 'index'])->name('settings.order-charges.index');
+    Route::get('/settings/order-charges', [\App\Http\Controllers\OrderChargeFieldController::class, 'index'])->middleware('team.permission:settings.company')->name('settings.order-charges.index');
     Route::post('/settings/order-charges', [\App\Http\Controllers\OrderChargeFieldController::class, 'store'])->name('settings.order-charges.store');
     Route::put('/settings/order-charges/{chargeField}', [\App\Http\Controllers\OrderChargeFieldController::class, 'update'])->name('settings.order-charges.update');
     Route::delete('/settings/order-charges/{chargeField}', [\App\Http\Controllers\OrderChargeFieldController::class, 'destroy'])->name('settings.order-charges.destroy');
@@ -302,16 +304,20 @@ Route::middleware([
     Route::get('/api/order-charges/active', [\App\Http\Controllers\OrderChargeFieldController::class, 'apiActive'])->name('api.order-charges.active');
 
     // Tenant Subscription & Billing
-    Route::get('/settings/subscription', [TenantSubscriptionController::class, 'index'])->name('subscription.index');
+    Route::get('/settings/subscription', [TenantSubscriptionController::class, 'index'])->middleware('team.permission:settings.subscription')->name('subscription.index');
     Route::get('/settings/subscription-portal', [TenantSubscriptionController::class, 'index'])->name('settings.subscription');
     Route::post('/settings/subscription/pay', [TenantSubscriptionController::class, 'submitPayment'])->name('subscription.pay');
 
     // Tenant Team & Roles Management (Inertia SPA)
-    Route::get('/settings/team', [TeamMemberController::class, 'index'])->name('settings.team');
-    Route::post('/settings/team/members', [TeamMemberController::class, 'addMember'])->name('settings.team.members.add');
-    Route::put('/settings/team/members/{user}', [TeamMemberController::class, 'updateRole'])->name('settings.team.members.update');
-    Route::delete('/settings/team/members/{user}', [TeamMemberController::class, 'removeMember'])->name('settings.team.members.remove');
-    Route::get('/teams/{team}', [TeamMemberController::class, 'index'])->name('teams.show');
+    Route::get('/settings/team', [TeamMemberController::class, 'index'])->middleware('team.permission:team.manage')->name('settings.team');
+    Route::post('/settings/team/members', [TeamMemberController::class, 'addMember'])->middleware('team.permission:team.manage')->name('settings.team.members.add');
+    Route::put('/settings/team/members/{user}', [TeamMemberController::class, 'updateRole'])->middleware('team.permission:team.manage')->name('settings.team.members.update');
+    Route::put('/settings/team/members/{user}/password', [TeamMemberController::class, 'resetPassword'])->middleware('team.permission:team.manage')->name('settings.team.members.password');
+    Route::post('/settings/team/roles', [TenantRoleController::class, 'store'])->middleware('team.permission:team.manage')->name('settings.team.roles.store');
+    Route::put('/settings/team/roles/{role}', [TenantRoleController::class, 'update'])->middleware('team.permission:team.manage')->name('settings.team.roles.update');
+    Route::delete('/settings/team/roles/{role}', [TenantRoleController::class, 'destroy'])->middleware('team.permission:team.manage')->name('settings.team.roles.destroy');
+    Route::delete('/settings/team/members/{user}', [TeamMemberController::class, 'removeMember'])->middleware('team.permission:team.manage')->name('settings.team.members.remove');
+    Route::get('/teams/{team}', [TeamMemberController::class, 'index'])->middleware('team.permission:team.manage')->name('teams.show');
 
     // PDF Documents Generation
     Route::get('/sales/{order}/invoice', [PdfDocumentController::class, 'salesInvoice'])->name('sales.invoice');
@@ -329,7 +335,7 @@ Route::middleware([
     Route::get('/payroll/{payroll}/pdf', [PdfDocumentController::class, 'salarySlip'])->name('payroll.pdf');
 
     // Dynamic Bank & MFS Financial Accounts
-    Route::get('/accounting/bank-accounts', [FinancialAccountController::class, 'index'])->name('bank-accounts.index');
+    Route::get('/accounting/bank-accounts', [FinancialAccountController::class, 'index'])->middleware('team.permission:bank_accounts.manage')->name('bank-accounts.index');
     Route::post('/accounting/bank-accounts', [FinancialAccountController::class, 'store'])->name('bank-accounts.store');
     Route::put('/accounting/bank-accounts/{account}', [FinancialAccountController::class, 'update'])->name('bank-accounts.update');
     Route::post('/accounting/bank-accounts/{account}/toggle-active', [FinancialAccountController::class, 'toggleActive'])->name('bank-accounts.toggle-active');
@@ -337,32 +343,32 @@ Route::middleware([
     Route::delete('/accounting/bank-accounts/{account}', [FinancialAccountController::class, 'destroy'])->name('bank-accounts.destroy');
 
     // Daily Business Expenses & Outflows
-    Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
+    Route::get('/expenses', [ExpenseController::class, 'index'])->middleware('team.permission:expenses.manage')->name('expenses.index');
     Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
     Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
     Route::post('/expense-categories', [ExpenseController::class, 'storeCategory'])->name('expense-categories.store');
     Route::delete('/expense-categories/{expenseCategory}', [ExpenseController::class, 'destroyCategory'])->name('expense-categories.destroy');
 
     // Double-Entry Accounting Engine
-    Route::get('/accounting/accounts', [ChartOfAccountController::class, 'index'])->name('accounts.index');
+    Route::get('/accounting/accounts', [ChartOfAccountController::class, 'index'])->middleware('team.permission:accounts.view|accounts.manage')->name('accounts.index');
     Route::post('/accounting/accounts', [ChartOfAccountController::class, 'store'])->name('accounts.store');
     Route::post('/accounting/accounts/initialize', [ChartOfAccountController::class, 'initialize'])->name('accounts.initialize');
     Route::put('/accounting/accounts/{account}', [ChartOfAccountController::class, 'update'])->name('accounts.update');
     Route::delete('/accounting/accounts/{account}', [ChartOfAccountController::class, 'destroy'])->name('accounts.destroy');
 
-    Route::get('/accounting/journal', [JournalEntryController::class, 'index'])->name('journal.index');
-    Route::get('/accounting/journal/create', [JournalEntryController::class, 'create'])->name('journal.create');
+    Route::get('/accounting/journal', [JournalEntryController::class, 'index'])->middleware('team.permission:journal.manage')->name('journal.index');
+    Route::get('/accounting/journal/create', [JournalEntryController::class, 'create'])->middleware('team.permission:journal.manage')->name('journal.create');
     Route::post('/accounting/journal', [JournalEntryController::class, 'store'])->name('journal.store');
-    Route::get('/accounting/journal/{entry}', [JournalEntryController::class, 'show'])->name('journal.show');
+    Route::get('/accounting/journal/{entry}', [JournalEntryController::class, 'show'])->middleware('team.permission:journal.manage')->name('journal.show');
 
     // Financial Reports
-    Route::get('/accounting/reports/trial-balance', [FinancialReportController::class, 'trialBalance'])->name('reports.trial-balance');
-    Route::get('/accounting/reports/profit-loss', [FinancialReportController::class, 'profitAndLoss'])->name('reports.profit-loss');
-    Route::get('/accounting/reports/balance-sheet', [FinancialReportController::class, 'balanceSheet'])->name('reports.balance-sheet');
-    Route::get('/accounting/reports/general-ledger', [FinancialReportController::class, 'generalLedger'])->name('reports.general-ledger');
+    Route::get('/accounting/reports/trial-balance', [FinancialReportController::class, 'trialBalance'])->middleware('team.permission:reports.financial')->name('reports.trial-balance');
+    Route::get('/accounting/reports/profit-loss', [FinancialReportController::class, 'profitAndLoss'])->middleware('team.permission:reports.financial')->name('reports.profit-loss');
+    Route::get('/accounting/reports/balance-sheet', [FinancialReportController::class, 'balanceSheet'])->middleware('team.permission:reports.financial')->name('reports.balance-sheet');
+    Route::get('/accounting/reports/general-ledger', [FinancialReportController::class, 'generalLedger'])->middleware('team.permission:reports.financial')->name('reports.general-ledger');
 
     // Bank Reconciliation
-    Route::get('/accounting/reconciliation', [FinancialReportController::class, 'reconciliation'])->name('reconciliation.index');
+    Route::get('/accounting/reconciliation', [FinancialReportController::class, 'reconciliation'])->middleware('team.permission:bank_reconciliation.manage')->name('reconciliation.index');
     Route::post('/accounting/reconciliation', [FinancialReportController::class, 'storeReconciliation'])->name('reconciliation.store');
 
     // Financial Reports PDF Downloads

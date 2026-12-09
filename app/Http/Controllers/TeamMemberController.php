@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Team;
+use App\Models\TenantRole;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\SubscriptionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -44,6 +47,16 @@ class TeamMemberController extends Controller
 
         $activeTeam->load(['owner', 'users']);
 
+        TenantRole::ensureDefaultsForTeam($activeTeam->id);
+        $tenantRoles = TenantRole::where('team_id', $activeTeam->id)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get(['id', 'name', 'description', 'permissions', 'is_default']);
+        $rolesById = $tenantRoles->keyBy('id');
+        $memberTenantRoleIds = DB::table('team_user')
+            ->where('team_id', $activeTeam->id)
+            ->pluck('tenant_role_id', 'user_id');
+
         // Load active team branches / warehouses
         $warehouses = Warehouse::where('team_id', $activeTeam->id)
             ->where('is_active', true)
@@ -75,7 +88,9 @@ class TeamMemberController extends Controller
         // 2. Add other team members
         foreach ($activeTeam->users as $member) {
             $roleKey = $member->membership->role ?? 'editor';
-            $roleTitle = $roleKey === 'admin' ? 'Administrator' : 'Editor / Staff';
+            $tenantRoleId = $memberTenantRoleIds->get($member->id);
+            $tenantRole = $tenantRoleId ? $rolesById->get($tenantRoleId) : null;
+            $roleTitle = $tenantRole ? $tenantRole->name : ($roleKey === 'admin' ? 'Administrator' : 'Editor / Staff');
             $assignedWhId = $member->membership->warehouse_id;
             $assignedWh = $assignedWhId ? $warehouses->firstWhere('id', $assignedWhId) : null;
 
@@ -85,6 +100,7 @@ class TeamMemberController extends Controller
                 'email' => $member->email,
                 'role' => $roleTitle,
                 'role_key' => $roleKey,
+                'tenant_role_id' => $tenantRoleId,
                 'is_owner' => false,
                 'warehouse_id' => $assignedWhId,
                 'warehouse_name' => $assignedWh?->name ?? 'All Branches (Default)',
@@ -139,8 +155,11 @@ class TeamMemberController extends Controller
             'members' => $members,
             'warehouses' => $warehouses,
             'availableRoles' => $availableRoles,
+            'tenantRoles' => $tenantRoles,
+            'permissionModules' => config('permissions.modules', []),
             'canManage' => $canManage,
             'currentUserId' => $user->id,
+            'newMemberCredentials' => $canManage ? session('new_member_credentials') : null,
         ]);
     }
 
@@ -162,10 +181,13 @@ class TeamMemberController extends Controller
 
         $validated = $request->validate([
             'email' => 'required|email|max:255',
-            'role' => 'required|string|in:admin,editor',
+            'tenant_role_id' => ['required', Rule::exists('tenant_roles', 'id')->where('team_id', $team->id)],
             'name' => 'nullable|string|max:255',
             'warehouse_id' => ['nullable', Rule::exists('warehouses', 'id')->where('team_id', $team->id)],
         ]);
+
+        $tenantRole = TenantRole::findOrFail($validated['tenant_role_id']);
+        $legacyRole = strtolower($tenantRole->name) === 'administrator' ? 'admin' : 'editor';
 
         $email = strtolower(trim($validated['email']));
 
@@ -193,13 +215,19 @@ class TeamMemberController extends Controller
                 'current_team_id' => $team->id,
                 'warehouse_id' => $validated['warehouse_id'] ?? null,
             ]);
+            $memberUser->forceFill(['phone_verified_at' => now()])->save();
+        } elseif (is_null($memberUser->phone_verified_at)) {
+            $memberUser->forceFill(['phone_verified_at' => now()])->save();
         }
 
         // Attach to team with role & branch assignment
         $team->users()->attach($memberUser->id, [
-            'role' => $validated['role'],
+            'role' => $legacyRole,
+            'tenant_role_id' => $tenantRole->id,
             'warehouse_id' => $validated['warehouse_id'] ?? null,
         ]);
+
+        Cache::forget("user_auth_rp_{$memberUser->id}_{$team->id}");
 
         if ($memberUser->current_team_id === null) {
             $memberUser->forceFill(['current_team_id' => $team->id])->save();
@@ -209,7 +237,17 @@ class TeamMemberController extends Controller
             ? "New user {$memberUser->name} invited to {$team->name}. Temporary login password: {$tempPassword}"
             : "Member {$memberUser->name} successfully added to {$team->name}.";
 
-        return back()->with('success', $successMsg);
+        $response = back()->with('success', $successMsg);
+
+        if ($tempPassword) {
+            $response->with('new_member_credentials', [
+                'name' => $memberUser->name,
+                'email' => $memberUser->email,
+                'password' => $tempPassword,
+            ]);
+        }
+
+        return $response;
     }
 
     /**
@@ -225,7 +263,7 @@ class TeamMemberController extends Controller
         }
 
         $validated = $request->validate([
-            'role' => 'required|string|in:admin,editor',
+            'tenant_role_id' => ['nullable', Rule::exists('tenant_roles', 'id')->where('team_id', $team->id)],
             'warehouse_id' => ['nullable', Rule::exists('warehouses', 'id')->where('team_id', $team->id)],
         ]);
 
@@ -239,13 +277,60 @@ class TeamMemberController extends Controller
             return back()->with('error', 'This user is not a member of this team.');
         }
 
-        $team->users()->updateExistingPivot($user->id, [
-            'role' => $validated['role'],
+        $tenantRole = !empty($validated['tenant_role_id']) ? TenantRole::findOrFail($validated['tenant_role_id']) : null;
+        $updateData = [
             'warehouse_id' => $validated['warehouse_id'] ?? null,
+        ];
+        if ($tenantRole) {
+            $updateData['tenant_role_id'] = $tenantRole->id;
+            $updateData['role'] = strtolower($tenantRole->name) === 'administrator' ? 'admin' : 'editor';
+        }
+
+        $team->users()->updateExistingPivot($user->id, $updateData);
+
+        Cache::forget("user_auth_rp_{$user->id}_{$team->id}");
+
+        $roleTitle = $tenantRole ? $tenantRole->name : 'Member';
+        return back()->with('success', "Updated role and branch assignment for {$user->name}.");
+    }
+
+    /**
+     * Reset or change a team member's password (owner / super admin only).
+     */
+    public function resetPassword(Request $request, User $user)
+    {
+        $currentUser = $request->user();
+        $team = $currentUser->currentTeam ?? Team::firstOrFail();
+
+        if (!$currentUser->isSuperAdmin() && !$currentUser->ownsTeam($team)) {
+            abort(403, 'Only the organization owner or super admin can change member passwords.');
+        }
+
+        if ($team->owner && $team->owner->id === $user->id) {
+            return back()->with('error', 'Use your profile settings to change the owner password.');
+        }
+
+        if (!$team->users()->where('users.id', $user->id)->exists()) {
+            return back()->with('error', 'This user is not a member of this team.');
+        }
+
+        $validated = $request->validate([
+            'password' => 'nullable|string|min:6|max:255',
         ]);
 
-        $roleTitle = $validated['role'] === 'admin' ? 'Administrator' : 'Editor / Staff';
-        return back()->with('success', "Updated role and branch assignment for {$user->name}.");
+        $newPassword = !empty($validated['password']) ? $validated['password'] : Str::random(10);
+
+        $user->forceFill([
+            'password' => Hash::make($newPassword),
+        ])->save();
+
+        return back()
+            ->with('success', "Password updated for {$user->name}.")
+            ->with('new_member_credentials', [
+                'name' => $user->name,
+                'email' => $user->email,
+                'password' => $newPassword,
+            ]);
     }
 
     /**

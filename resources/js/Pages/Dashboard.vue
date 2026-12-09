@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue';
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import StatusBadge from '@/Components/StatusBadge.vue';
 import CurrencyDisplay from '@/Components/CurrencyDisplay.vue';
@@ -9,6 +9,11 @@ import { useTranslation } from '@/Utils/translations';
 import apexchart from 'vue3-apexcharts';
 
 const { t, currentLang } = useTranslation();
+const page = usePage();
+const canViewDashboard = computed(() => {
+    const perms = page.props.auth?.permissions || [];
+    return perms.includes('dashboard.view');
+});
 import { 
     Plus, 
     ShoppingCart, 
@@ -49,6 +54,17 @@ const props = defineProps({
     orderStatusDistribution: {
         type: Array,
         default: () => [],
+    },
+    profitAndLoss: {
+        type: Object,
+        default: () => ({
+            revenue: 0,
+            cogs: 0,
+            gross_profit: 0,
+            expenses: 0,
+            net_profit: 0,
+            net_margin: 0,
+        }),
     },
 });
 
@@ -259,7 +275,20 @@ const totalOrdersInStatus = computed(() => {
             </div>
         </template>
 
-        <div class="space-y-6">
+        <div v-if="!canViewDashboard" class="bg-white p-8 rounded-2xl border border-slate-200/80 shadow-xs text-center space-y-2">
+            <h2 class="text-base font-bold text-slate-900">
+                Welcome, {{ page.props.auth?.user?.name || 'User' }}
+            </h2>
+            <div class="text-xs text-slate-600 flex items-center justify-center gap-1.5">
+                <span>Your role is:</span>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                    {{ page.props.auth?.roles?.[0] || 'Staff' }}
+                </span>
+            </div>
+            <p class="text-xs text-slate-500 pt-1">Dashboard KPIs are hidden for your role. Use the sidebar menu to open your assigned modules.</p>
+        </div>
+
+        <div v-else class="space-y-6">
             <!-- Quick Actions Toolbar -->
             <div class="flex flex-wrap items-center justify-between gap-3 p-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs">
                 <div class="flex items-center gap-2">
@@ -365,6 +394,76 @@ const totalOrdersInStatus = computed(() => {
                     <p class="text-[10px] sm:text-xs text-slate-500 mt-1 font-medium relative truncate">
                         {{ t('Needs restock') }}
                     </p>
+                </div>
+            </div>
+
+            <!-- Profit & Loss Summary Widget -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100">
+                    <div class="flex items-center gap-2">
+                        <TrendingUp class="w-4 h-4 text-emerald-600" />
+                        <h2 class="text-sm font-bold text-slate-900">{{ t('Profit & Loss Summary') }}</h2>
+                    </div>
+                    <Link
+                        :href="route('reports.profit-loss')"
+                        class="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition"
+                    >
+                        <span>{{ t('View Full P&L') }}</span>
+                        <ArrowRight class="w-3.5 h-3.5" />
+                    </Link>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ t('Revenue') }}</div>
+                        <div class="text-sm sm:text-base font-black text-slate-900 mt-1 font-mono">
+                            <CurrencyDisplay :amount="profitAndLoss?.revenue || 0" />
+                        </div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ t('Product Cost') }}</div>
+                        <div class="text-sm sm:text-base font-black text-amber-700 mt-1 font-mono">
+                            <CurrencyDisplay :amount="profitAndLoss?.cogs || 0" />
+                        </div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ t('Gross Profit') }}</div>
+                        <div class="text-sm sm:text-base font-black text-indigo-700 mt-1 font-mono">
+                            <CurrencyDisplay :amount="profitAndLoss?.gross_profit || 0" />
+                        </div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ t('Expenses') }}</div>
+                        <div class="text-sm sm:text-base font-black text-rose-600 mt-1 font-mono">
+                            <CurrencyDisplay :amount="profitAndLoss?.expenses || 0" />
+                        </div>
+                    </div>
+
+                    <div
+                        class="col-span-2 sm:col-span-1 p-3 rounded-xl border"
+                        :class="(profitAndLoss?.net_profit || 0) >= 0 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'"
+                    >
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-bold uppercase tracking-wider" :class="(profitAndLoss?.net_profit || 0) >= 0 ? 'text-emerald-700' : 'text-rose-700'">
+                                {{ (profitAndLoss?.net_profit || 0) >= 0 ? t('Net Profit') : t('Net Loss') }}
+                            </span>
+                            <span
+                                class="text-[10px] font-black px-1.5 py-0.5 rounded-full"
+                                :class="(profitAndLoss?.net_profit || 0) >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'"
+                            >
+                                {{ profitAndLoss?.net_margin || 0 }}%
+                            </span>
+                        </div>
+                        <div
+                            class="text-sm sm:text-base font-black mt-1 font-mono"
+                            :class="(profitAndLoss?.net_profit || 0) >= 0 ? 'text-emerald-900' : 'text-rose-900'"
+                        >
+                            <CurrencyDisplay :amount="profitAndLoss?.net_profit || 0" />
+                        </div>
+                    </div>
                 </div>
             </div>
 

@@ -12,9 +12,23 @@ const props = defineProps({
     members: Array,
     warehouses: Array,
     availableRoles: Array,
+    tenantRoles: Array,
+    permissionModules: Array,
     canManage: Boolean,
     currentUserId: Number,
+    newMemberCredentials: Object,
 });
+
+const credentialsDismissed = ref(false);
+const copiedCredentials = ref(false);
+
+function copyCredentials() {
+    if (!props.newMemberCredentials) return;
+    const text = `Email: ${props.newMemberCredentials.email}\nPassword: ${props.newMemberCredentials.password}`;
+    navigator.clipboard?.writeText(text);
+    copiedCredentials.value = true;
+    setTimeout(() => (copiedCredentials.value = false), 2000);
+}
 
 // Search filter
 const search = ref('');
@@ -40,14 +54,14 @@ const isAddModalOpen = ref(false);
 const addForm = useForm({
     name: '',
     email: '',
-    role: 'editor',
+    tenant_role_id: props.tenantRoles?.[0]?.id ?? '',
     warehouse_id: '',
 });
 
 function openAddModal() {
     addForm.reset();
     addForm.clearErrors();
-    addForm.role = 'editor';
+    addForm.tenant_role_id = props.tenantRoles?.[0]?.id ?? '';
     addForm.warehouse_id = '';
     isAddModalOpen.value = true;
 }
@@ -56,8 +70,35 @@ function submitAddMember() {
     addForm.post(route('settings.team.members.add'), {
         preserveScroll: true,
         onSuccess: () => {
+            credentialsDismissed.value = false;
             isAddModalOpen.value = false;
             addForm.reset();
+        },
+    });
+}
+
+// Change Password Modal State
+const isPasswordModalOpen = ref(false);
+const passwordMember = ref(null);
+const passwordForm = useForm({
+    password: '',
+});
+
+function openPasswordModal(member) {
+    passwordMember.value = member;
+    passwordForm.reset();
+    passwordForm.clearErrors();
+    isPasswordModalOpen.value = true;
+}
+
+function submitPasswordReset() {
+    if (!passwordMember.value) return;
+    passwordForm.put(route('settings.team.members.password', passwordMember.value.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            credentialsDismissed.value = false;
+            isPasswordModalOpen.value = false;
+            passwordForm.reset();
         },
     });
 }
@@ -66,13 +107,13 @@ function submitAddMember() {
 const isRoleModalOpen = ref(false);
 const editingMember = ref(null);
 const roleForm = useForm({
-    role: 'editor',
+    tenant_role_id: '',
     warehouse_id: '',
 });
 
 function openRoleModal(member) {
     editingMember.value = member;
-    roleForm.role = member.role_key || 'editor';
+    roleForm.tenant_role_id = member.tenant_role_id || props.tenantRoles?.[0]?.id || '';
     roleForm.warehouse_id = member.warehouse_id || '';
     roleForm.clearErrors();
     isRoleModalOpen.value = true;
@@ -106,6 +147,74 @@ function executeRemoveMember() {
             isRemovingMember.value = false;
             removingMember.value = null;
         },
+    });
+}
+// Dynamic Role Management Modal State
+const isCustomRoleModalOpen = ref(false);
+const editingCustomRole = ref(null);
+const customRoleForm = useForm({
+    name: '',
+    description: '',
+    permissions: [],
+});
+
+function openCustomRoleModal(role = null) {
+    editingCustomRole.value = role;
+    customRoleForm.clearErrors();
+    if (role) {
+        customRoleForm.name = role.name;
+        customRoleForm.description = role.description || '';
+        customRoleForm.permissions = [...(role.permissions || [])];
+    } else {
+        customRoleForm.name = '';
+        customRoleForm.description = '';
+        customRoleForm.permissions = ['dashboard.view'];
+    }
+    isCustomRoleModalOpen.value = true;
+}
+
+function togglePermission(key) {
+    const idx = customRoleForm.permissions.indexOf(key);
+    if (idx === -1) {
+        customRoleForm.permissions.push(key);
+    } else {
+        customRoleForm.permissions.splice(idx, 1);
+    }
+}
+
+function toggleModulePermissions(moduleObj) {
+    const keys = Object.keys(moduleObj.permissions || {});
+    const allSelected = keys.every(k => customRoleForm.permissions.includes(k));
+    if (allSelected) {
+        customRoleForm.permissions = customRoleForm.permissions.filter(k => !keys.includes(k));
+    } else {
+        const merged = new Set([...customRoleForm.permissions, ...keys]);
+        customRoleForm.permissions = Array.from(merged);
+    }
+}
+
+function submitCustomRole() {
+    if (editingCustomRole.value) {
+        customRoleForm.put(route('settings.team.roles.update', editingCustomRole.value.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                isCustomRoleModalOpen.value = false;
+            },
+        });
+    } else {
+        customRoleForm.post(route('settings.team.roles.store'), {
+            preserveScroll: true,
+            onSuccess: () => {
+                isCustomRoleModalOpen.value = false;
+            },
+        });
+    }
+}
+
+function deleteCustomRole(role) {
+    if (!confirm(`Delete role "${role.name}"?`)) return;
+    router.delete(route('settings.team.roles.destroy', role.id), {
+        preserveScroll: true,
     });
 }
 </script>
@@ -147,6 +256,39 @@ function executeRemoveMember() {
                     <div class="text-[11px] font-bold text-amber-600 uppercase tracking-wider">Organization Owner</div>
                     <div class="text-base font-extrabold text-amber-800 mt-1 truncate">{{ team?.owner_name }}</div>
                     <div class="text-[10px] text-amber-600/70 mt-0.5 truncate">{{ team?.owner_email }}</div>
+                </div>
+            </div>
+
+            <!-- Owner-only New Member Credentials Banner -->
+            <div
+                v-if="canManage && newMemberCredentials && !credentialsDismissed"
+                class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
+            >
+                <div class="space-y-1">
+                    <div class="text-xs font-bold text-emerald-900">
+                        New member account created for {{ newMemberCredentials.name }}
+                    </div>
+                    <div class="text-xs text-emerald-800 flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span>Email: <code class="font-mono font-semibold bg-white/80 px-1.5 py-0.5 rounded border border-emerald-200">{{ newMemberCredentials.email }}</code></span>
+                        <span>Temporary Password: <code class="font-mono font-semibold bg-white/80 px-1.5 py-0.5 rounded border border-emerald-200">{{ newMemberCredentials.password }}</code></span>
+                    </div>
+                    <p class="text-[11px] text-emerald-700">Share these credentials with the member so they can log in at /login. This password is only shown once.</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button
+                        type="button"
+                        @click="copyCredentials"
+                        class="px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition"
+                    >
+                        {{ copiedCredentials ? 'Copied!' : 'Copy' }}
+                    </button>
+                    <button
+                        type="button"
+                        @click="credentialsDismissed = true"
+                        class="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-900 rounded-xl hover:bg-emerald-100 transition"
+                    >
+                        Dismiss
+                    </button>
                 </div>
             </div>
 
@@ -218,10 +360,10 @@ function executeRemoveMember() {
                                         Owner
                                     </span>
                                     <span v-else-if="member.role_key === 'admin'" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-                                        Administrator
+                                        {{ member.role }}
                                     </span>
                                     <span v-else class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                                        Editor / Staff
+                                        {{ member.role }}
                                     </span>
                                 </td>
 
@@ -257,6 +399,16 @@ function executeRemoveMember() {
                                             </button>
                                             <button
                                                 v-if="!member.is_owner"
+                                                @click="openPasswordModal(member)"
+                                                class="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs text-amber-600 hover:bg-amber-50 font-semibold transition-colors"
+                                            >
+                                                <svg class="w-4 h-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                                                </svg>
+                                                <span>Change Password</span>
+                                            </button>
+                                            <button
+                                                v-if="!member.is_owner"
                                                 @click="removeMember(member)"
                                                 class="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs text-rose-600 hover:bg-rose-50 font-semibold transition-colors"
                                             >
@@ -280,35 +432,66 @@ function executeRemoveMember() {
                 </div>
             </div>
 
-            <!-- Role Permissions Reference Card -->
+            <!-- Dynamic Roles & Permissions Card -->
             <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
-                <div class="border-b border-slate-100 pb-3">
-                    <h2 class="text-base font-bold text-slate-900">Roles & Access Rights Matrix</h2>
-                    <p class="text-xs text-slate-500">Overview of system privileges granted to each team member role</p>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">Roles & Permissions</h2>
+                        <p class="text-xs text-slate-500">Create custom roles (e.g. Accounts, Supply Chain) and choose their exact module permissions</p>
+                    </div>
+                    <button
+                        v-if="canManage"
+                        type="button"
+                        @click="openCustomRoleModal()"
+                        class="px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs transition inline-flex items-center gap-1.5 self-start sm:self-auto"
+                    >
+                        <span>+ Create Role</span>
+                    </button>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div v-for="r in availableRoles" :key="r.key" class="p-4 rounded-xl border border-slate-100 bg-slate-50/50 space-y-3">
-                        <div class="flex items-center justify-between">
-                            <h3 class="font-bold text-slate-800 text-sm">{{ r.name }}</h3>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider"
-                                :class="r.key === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'"
-                            >
-                                {{ r.badge }}
-                            </span>
-                        </div>
-                        <p class="text-xs text-slate-500">{{ r.description }}</p>
-                        <div class="space-y-1.5 pt-1">
-                            <div v-for="(p, pIdx) in r.permissions" :key="pIdx" class="flex items-center gap-2 text-xs text-slate-700">
-                                <svg class="w-3.5 h-3.5 text-indigo-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
-                                </svg>
-                                <span>{{ p }}</span>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div
+                        v-for="r in tenantRoles"
+                        :key="r.id"
+                        class="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between gap-3"
+                    >
+                        <div>
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="font-bold text-slate-900 text-sm">{{ r.name }}</div>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                    {{ (r.permissions || []).length }} permissions
+                                </span>
                             </div>
+                            <p v-if="r.description" class="text-xs text-slate-500 mt-1">{{ r.description }}</p>
+                        </div>
+                        <div v-if="canManage" class="flex items-center gap-2 pt-2 border-t border-slate-200/70">
+                            <span
+                                v-if="r.is_default && r.name.toLowerCase() === 'administrator'"
+                                class="text-[11px] font-semibold text-slate-400"
+                            >
+                                Read-only
+                            </span>
+                            <button
+                                v-else
+                                type="button"
+                                @click="openCustomRoleModal(r)"
+                                class="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                            >
+                                Edit Permissions
+                            </button>
+                            <button
+                                v-if="!r.is_default"
+                                type="button"
+                                @click="deleteCustomRole(r)"
+                                class="text-xs font-semibold text-rose-600 hover:text-rose-800 ml-auto"
+                            >
+                                Delete
+                            </button>
                         </div>
                     </div>
                 </div>
             </div>
+
         </div>
 
         <!-- Add Member Modal -->
@@ -362,21 +545,21 @@ class="w-full text-xs px-3 py-2 bg-slate-50/70 border border-slate-200 rounded-x
                         <label class="block font-semibold text-slate-700 mb-1">Assigned Role *</label>
                         <div class="space-y-2 mt-2">
                             <label
-                                v-for="r in availableRoles"
-                                :key="r.key"
+                                v-for="r in tenantRoles"
+                                :key="r.id"
                                 class="flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition"
-                                :class="addForm.role === r.key ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500' : 'border-slate-200 bg-white hover:bg-slate-50'"
+                                :class="addForm.tenant_role_id === r.id ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500' : 'border-slate-200 bg-white hover:bg-slate-50'"
                             >
                                 <input
                                     type="radio"
-                                    name="role"
-                                    :value="r.key"
-                                    v-model="addForm.role"
+                                    name="tenant_role_id"
+                                    :value="r.id"
+                                    v-model="addForm.tenant_role_id"
                                     class="mt-0.5 text-indigo-600 focus:ring-indigo-500"
                                 />
                                 <div>
                                     <div class="font-bold text-slate-900 text-xs">{{ r.name }}</div>
-                                    <div class="text-[11px] text-slate-500 mt-0.5">{{ r.description }}</div>
+                                    <div class="text-[11px] text-slate-500 mt-0.5">{{ r.description || `${(r.permissions || []).length} permissions` }}</div>
                                 </div>
                             </label>
                         </div>
@@ -436,21 +619,21 @@ class="w-full text-xs px-3 py-2 bg-slate-50/70 border border-slate-200 rounded-x
                         <label class="block font-semibold text-slate-700 mb-1">Select Role *</label>
                         <div class="space-y-2 mt-2">
                             <label
-                                v-for="r in availableRoles"
-                                :key="r.key"
+                                v-for="r in tenantRoles"
+                                :key="r.id"
                                 class="flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition"
-                                :class="roleForm.role === r.key ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500' : 'border-slate-200 bg-white hover:bg-slate-50'"
+                                :class="roleForm.tenant_role_id === r.id ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500' : 'border-slate-200 bg-white hover:bg-slate-50'"
                             >
                                 <input
                                     type="radio"
-                                    name="edit_role"
-                                    :value="r.key"
-                                    v-model="roleForm.role"
+                                    name="edit_tenant_role_id"
+                                    :value="r.id"
+                                    v-model="roleForm.tenant_role_id"
                                     class="mt-0.5 text-indigo-600 focus:ring-indigo-500"
                                 />
                                 <div>
                                     <div class="font-bold text-slate-900 text-xs">{{ r.name }}</div>
-                                    <div class="text-[11px] text-slate-500 mt-0.5">{{ r.description }}</div>
+                                    <div class="text-[11px] text-slate-500 mt-0.5">{{ r.description || `${(r.permissions || []).length} permissions` }}</div>
                                 </div>
                             </label>
                         </div>
@@ -487,5 +670,138 @@ class="w-full text-xs px-3 py-2 bg-slate-50/70 border border-slate-200 rounded-x
             @confirm="executeRemoveMember"
             @close="removingMember = null"
         />
+        <!-- Change Member Password Modal -->
+        <Modal :show="isPasswordModalOpen" @close="isPasswordModalOpen = false" maxWidth="md">
+            <div class="p-6 space-y-4">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Change Member Password</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Set a new password for <span class="font-semibold text-slate-700">{{ passwordMember?.name }}</span> ({{ passwordMember?.email }}).
+                    </p>
+                </div>
+
+                <form @submit.prevent="submitPasswordReset" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">New Password (optional)</label>
+                        <input
+                            v-model="passwordForm.password"
+                            type="text"
+                            placeholder="Leave blank to auto-generate a random password"
+                            class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                        />
+                        <p v-if="passwordForm.errors.password" class="text-xs text-rose-600 mt-1">{{ passwordForm.errors.password }}</p>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-2">
+                        <button
+                            type="button"
+                            @click="isPasswordModalOpen = false"
+                            class="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="passwordForm.processing"
+                            class="px-4 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm transition disabled:opacity-50"
+                        >
+                            {{ passwordForm.processing ? 'Saving...' : 'Update Password' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </Modal>
+        <!-- Create / Edit Custom Role Modal -->
+        <Modal :show="isCustomRoleModalOpen" @close="isCustomRoleModalOpen = false" maxWidth="2xl">
+            <div class="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">
+                        {{ editingCustomRole ? `Edit Role: ${editingCustomRole.name}` : 'Create Custom Role' }}
+                    </h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Name the role and select which modules/actions this role can access.</p>
+                </div>
+
+                <form @submit.prevent="submitCustomRole" class="space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Role Name *</label>
+                            <input
+                                v-model="customRoleForm.name"
+                                type="text"
+                                required
+                                placeholder="e.g. Accounts, Supply Chain"
+                                class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            />
+                            <p v-if="customRoleForm.errors.name" class="text-xs text-rose-600 mt-1">{{ customRoleForm.errors.name }}</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Description (optional)</label>
+                            <input
+                                v-model="customRoleForm.description"
+                                type="text"
+                                placeholder="Short summary of responsibilities"
+                                class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div class="text-xs font-bold text-slate-700">Permissions *</div>
+                        <p v-if="customRoleForm.errors.permissions" class="text-xs text-rose-600">{{ customRoleForm.errors.permissions }}</p>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div
+                                v-for="mod in permissionModules"
+                                :key="mod.key"
+                                class="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2"
+                            >
+                                <div class="flex items-center justify-between border-b border-slate-200/70 pb-1.5">
+                                    <span class="text-xs font-bold text-slate-800">{{ mod.label }}</span>
+                                    <button
+                                        type="button"
+                                        @click="toggleModulePermissions(mod)"
+                                        class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+                                    >
+                                        Toggle All
+                                    </button>
+                                </div>
+                                <div class="space-y-1.5">
+                                    <label
+                                        v-for="(label, key) in mod.permissions"
+                                        :key="key"
+                                        class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            :checked="customRoleForm.permissions.includes(key)"
+                                            @change="togglePermission(key)"
+                                            class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                        />
+                                        <span>{{ label }}</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                        <button
+                            type="button"
+                            @click="isCustomRoleModalOpen = false"
+                            class="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="customRoleForm.processing"
+                            class="px-4 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-sm transition disabled:opacity-50"
+                        >
+                            {{ customRoleForm.processing ? 'Saving...' : 'Save Role' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </Modal>
     </AppLayout>
 </template>
