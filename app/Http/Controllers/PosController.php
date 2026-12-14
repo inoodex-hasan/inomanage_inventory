@@ -172,7 +172,7 @@ class PosController extends Controller
 
         // 8. Next estimated sequence
         $prefix = 'POS-' . Carbon::now()->format('Ymd') . '-';
-        $lastOrder = SalesOrder::where('team_id', $teamId)
+        $lastOrder = SalesOrder::withTrashed()->where('team_id', $teamId)
             ->where('order_number', 'LIKE', $prefix . '%')
             ->latest('id')
             ->first();
@@ -291,7 +291,7 @@ class PosController extends Controller
 
                 // 2. Generate POS Order Number
                 $prefix = 'POS-' . Carbon::now()->format('Ymd') . '-';
-                $lastOrder = SalesOrder::where('team_id', $teamId)
+                $lastOrder = SalesOrder::withTrashed()->where('team_id', $teamId)
                     ->where('order_number', 'LIKE', $prefix . '%')
                     ->lockForUpdate()
                     ->latest('id')
