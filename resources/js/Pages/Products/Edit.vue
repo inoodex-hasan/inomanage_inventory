@@ -8,6 +8,11 @@ import CurrencyDisplay from '@/Components/CurrencyDisplay.vue';
 import BarcodeCameraModal from '@/Components/BarcodeCameraModal.vue';
 import { useBarcodeScanner } from '@/Composables/useBarcodeScanner';
 import { playScanSuccess, playScanError } from '@/Utils/sound';
+import { PRODUCT_UNIT_GROUPS } from '@/Utils/productUnits';
+import { VARIANT_QUICK_PRESETS, WARRANTY_PRESETS } from '@/Utils/productPresets';
+
+const allKnownUnitValues = PRODUCT_UNIT_GROUPS.flatMap(g => g.options.map(o => o.value));
+const isCustomUnit = computed(() => form.unit && !allKnownUnitValues.includes(form.unit));
 
 const props = defineProps({
     product: Object,
@@ -33,6 +38,10 @@ const form = useForm({
     is_active: Boolean(props.product.is_active),
     image: null,
     remove_image: false,
+    images: [],
+    removed_image_ids: [],
+    primary_image_id: props.product.images?.find(i => i.is_primary)?.id || props.product.images?.[0]?.id || null,
+    primary_new_image_index: null,
     description: props.product.description || '',
     variants: (props.product.variants || []).map(v => ({
         id: v.id,
@@ -47,24 +56,101 @@ const form = useForm({
     })),
 });
 
-const imagePreview = ref(props.product.image_url || null);
-const imageLoadFailed = ref(false);
+const initialExistingImages = (props.product.images && props.product.images.length > 0)
+    ? props.product.images.map(img => ({ id: img.id, url: img.url, is_primary: Boolean(img.is_primary), is_legacy: false }))
+    : (props.product.image_url ? [{ id: null, url: props.product.image_url, is_primary: true, is_legacy: true }] : []);
+
+const existingImages = ref(initialExistingImages);
+const newImagePreviews = ref([]);
+const imageInputRef = ref(null);
+
+const totalImagesCount = computed(() => existingImages.value.length + newImagePreviews.value.length);
 
 function handleImageChange(e) {
-    const file = e.target.files[0];
-    if (file) {
-        form.image = file;
-        form.remove_image = false;
-        imageLoadFailed.value = false;
-        imagePreview.value = URL.createObjectURL(file);
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    const remainingSlots = Math.max(0, 10 - totalImagesCount.value);
+    const toAdd = files.slice(0, remainingSlots);
+
+    toAdd.forEach((file) => {
+        form.images.push(file);
+        newImagePreviews.value.push({
+            url: URL.createObjectURL(file),
+            name: file.name,
+        });
+    });
+
+    if (existingImages.value.length === 0 && form.primary_new_image_index === null && newImagePreviews.value.length > 0) {
+        form.primary_new_image_index = 0;
+    }
+
+    if (imageInputRef.value) {
+        imageInputRef.value.value = '';
     }
 }
 
-function removeImage() {
-    form.image = null;
-    form.remove_image = true;
-    imagePreview.value = null;
-    imageLoadFailed.value = false;
+function setPrimaryExisting(img) {
+    if (img.is_legacy) {
+        form.primary_image_id = null;
+        form.primary_new_image_index = null;
+        existingImages.value.forEach(i => { i.is_primary = (i === img); });
+        return;
+    }
+    form.primary_image_id = img.id;
+    form.primary_new_image_index = null;
+    existingImages.value.forEach(i => { i.is_primary = (i.id === img.id); });
+}
+
+function setPrimaryNew(idx) {
+    form.primary_image_id = null;
+    form.primary_new_image_index = idx;
+    existingImages.value.forEach(i => { i.is_primary = false; });
+}
+
+function removeExistingImage(idx) {
+    const img = existingImages.value[idx];
+    if (!img) return;
+    if (img.is_legacy) {
+        form.remove_image = true;
+    } else if (img.id) {
+        form.removed_image_ids.push(img.id);
+    }
+    existingImages.value.splice(idx, 1);
+
+    if (form.primary_image_id === img.id) {
+        form.primary_image_id = existingImages.value.find(i => !i.is_legacy)?.id || null;
+        if (form.primary_image_id) {
+            const next = existingImages.value.find(i => i.id === form.primary_image_id);
+            if (next) next.is_primary = true;
+        } else if (newImagePreviews.value.length > 0) {
+            form.primary_new_image_index = 0;
+        }
+    }
+}
+
+function removeNewImage(idx) {
+    const preview = newImagePreviews.value[idx];
+    if (preview?.url) {
+        URL.revokeObjectURL(preview.url);
+    }
+    form.images.splice(idx, 1);
+    newImagePreviews.value.splice(idx, 1);
+
+    if (form.primary_new_image_index === idx) {
+        form.primary_new_image_index = null;
+        if (existingImages.value.length > 0) {
+            const first = existingImages.value[0];
+            if (!first.is_legacy) {
+                form.primary_image_id = first.id;
+            }
+            first.is_primary = true;
+        } else if (newImagePreviews.value.length > 0) {
+            form.primary_new_image_index = 0;
+        }
+    } else if (form.primary_new_image_index !== null && form.primary_new_image_index > idx) {
+        form.primary_new_image_index--;
+    }
 }
 
 // Quick Add State
@@ -224,6 +310,16 @@ function toggleVariants() {
     form.has_variants = !form.has_variants;
     if (form.has_variants && form.variants.length === 0) {
         generateVariantMatrix();
+    }
+}
+
+function loadOptionPreset(presetKey) {
+    const preset = VARIANT_QUICK_PRESETS.find(p => p.key === presetKey);
+    if (preset) {
+        variantOptions.value = preset.options.map(o => ({
+            name: o.name,
+            values: [...o.values],
+        }));
     }
 }
 
@@ -405,43 +501,85 @@ function submit() {
                         <p v-if="form.errors.name" class="text-[11px] text-rose-600 mt-1">{{ form.errors.name }}</p>
                     </div>
 
-                    <!-- Product Image Upload -->
+                    <!-- Product Images Upload (Multiple) -->
                     <div class="md:col-span-2 pt-1">
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Product Photo / Thumbnail</label>
-                        <div class="flex items-center gap-4">
-                            <div class="w-16 h-16 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
-                                <img
-                                    v-if="imagePreview && !imageLoadFailed"
-                                    :src="imagePreview"
-                                    @error="imageLoadFailed = true"
-                                    alt="Preview"
-                                    class="w-full h-full object-cover"
-                                />
-                                <svg v-else class="w-6 h-6 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                </svg>
-                            </div>
-                            <div class="flex-1">
-                                <div class="flex items-center gap-2">
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        @change="handleImageChange"
-                                        class="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
-                                    />
-                                    <button
-                                        v-if="imagePreview"
-                                        type="button"
-                                        @click="removeImage"
-                                        class="px-2.5 py-1 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors font-medium border border-rose-200"
-                                    >
-                                        Remove Photo
-                                    </button>
-                                </div>
-                                <p class="text-[11px] text-slate-400 mt-1">PNG, JPG, or WebP up to 3MB. Displayed on the POS terminal cards.</p>
-                                <p v-if="form.errors.image" class="text-[11px] text-rose-600 mt-0.5">{{ form.errors.image }}</p>
-                            </div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-xs font-semibold text-slate-700">Product Photos (Multiple, max 10)</label>
+                            <span class="text-[11px] text-slate-400">{{ totalImagesCount }}/10 photos</span>
                         </div>
+
+                        <div class="flex flex-wrap items-center gap-3">
+                            <!-- Existing Saved Images -->
+                            <div
+                                v-for="(img, idx) in existingImages"
+                                :key="`ex-${img.id ?? 'legacy'}-${idx}`"
+                                class="relative group w-20 h-20 rounded-xl border overflow-hidden bg-slate-50 shrink-0"
+                                :class="img.is_primary && form.primary_new_image_index === null ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-slate-200'"
+                            >
+                                <img :src="img.url" alt="Product Photo" class="w-full h-full object-cover" />
+                                <button
+                                    type="button"
+                                    @click="removeExistingImage(idx)"
+                                    title="Remove photo"
+                                    class="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center opacity-90 hover:opacity-100 shadow-xs cursor-pointer"
+                                >&times;</button>
+                                <button
+                                    type="button"
+                                    @click="setPrimaryExisting(img)"
+                                    class="absolute bottom-0 inset-x-0 py-0.5 text-[9px] font-bold uppercase tracking-wider text-center cursor-pointer transition-colors"
+                                    :class="img.is_primary && form.primary_new_image_index === null ? 'bg-indigo-600 text-white' : 'bg-slate-900/65 text-white hover:bg-indigo-600'"
+                                >
+                                    {{ img.is_primary && form.primary_new_image_index === null ? 'Primary' : 'Set Primary' }}
+                                </button>
+                            </div>
+
+                            <!-- Newly Staged Images -->
+                            <div
+                                v-for="(img, idx) in newImagePreviews"
+                                :key="`new-${idx}`"
+                                class="relative group w-20 h-20 rounded-xl border overflow-hidden bg-slate-50 shrink-0"
+                                :class="form.primary_new_image_index === idx ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-emerald-300'"
+                            >
+                                <img :src="img.url" :alt="img.name" class="w-full h-full object-cover" />
+                                <button
+                                    type="button"
+                                    @click="removeNewImage(idx)"
+                                    title="Remove photo"
+                                    class="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center opacity-90 hover:opacity-100 shadow-xs cursor-pointer"
+                                >&times;</button>
+                                <button
+                                    type="button"
+                                    @click="setPrimaryNew(idx)"
+                                    class="absolute bottom-0 inset-x-0 py-0.5 text-[9px] font-bold uppercase tracking-wider text-center cursor-pointer transition-colors"
+                                    :class="form.primary_new_image_index === idx ? 'bg-indigo-600 text-white' : 'bg-slate-900/65 text-white hover:bg-indigo-600'"
+                                >
+                                    {{ form.primary_new_image_index === idx ? 'Primary' : 'Set Primary' }}
+                                </button>
+                            </div>
+
+                            <label
+                                v-if="totalImagesCount < 10"
+                                class="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50/40 flex flex-col items-center justify-center cursor-pointer transition-colors shrink-0"
+                            >
+                                <svg class="w-5 h-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                                </svg>
+                                <span class="text-[10px] font-semibold text-slate-500 mt-0.5">Add Photos</span>
+                                <input
+                                    ref="imageInputRef"
+                                    type="file"
+                                    accept="image/*"
+                                    multiple
+                                    @change="handleImageChange"
+                                    class="hidden"
+                                />
+                            </label>
+                        </div>
+
+                        <p class="text-[11px] text-slate-400 mt-1.5">PNG, JPG, or WebP up to 3MB each (auto-converted to WebP). Click a photo to set it as Primary.</p>
+                        <p v-if="form.errors.images || form.errors['images.0'] || form.errors.image" class="text-[11px] text-rose-600 mt-0.5">
+                            {{ form.errors.images || form.errors['images.0'] || form.errors.image }}
+                        </p>
                     </div>
 
                     <!-- SKU -->
@@ -553,12 +691,12 @@ function submit() {
                             v-model="form.unit" 
                             class="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 uppercase"
                         >
-                            <option value="pcs">Pieces (PCS)</option>
-                            <option value="box">Box (BOX)</option>
-                            <option value="set">Set (SET)</option>
-                            <option value="kg">Kilogram (KG)</option>
-                            <option value="m">Meter (M)</option>
-                            <option value="pkt">Packet (PKT)</option>
+                            <optgroup v-for="group in PRODUCT_UNIT_GROUPS" :key="group.label" :label="group.label">
+                                <option v-for="u in group.options" :key="u.value" :value="u.value">
+                                    {{ u.label }}
+                                </option>
+                            </optgroup>
+                            <option v-if="isCustomUnit" :value="form.unit">{{ form.unit.toUpperCase() }}</option>
                         </select>
                     </div>
                 </div>
@@ -620,33 +758,22 @@ function submit() {
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Warranty Coverage (Days)</label>
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center flex-wrap gap-2">
                             <input 
                                 type="number" 
                                 v-model="form.warranty_days" 
                                 min="0"
                                 class="w-28 px-3 py-2 rounded-xl text-xs font-mono border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                             />
-                            <button 
-                                type="button" 
-                                @click="setWarrantyPreset(0)" 
-                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 hover:bg-slate-100"
+                            <button
+                                v-for="wp in WARRANTY_PRESETS"
+                                :key="wp.days"
+                                type="button"
+                                @click="setWarrantyPreset(wp.days)"
+                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer"
+                                :class="Number(form.warranty_days) === wp.days ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 hover:bg-slate-100 text-slate-700'"
                             >
-                                None
-                            </button>
-                            <button 
-                                type="button" 
-                                @click="setWarrantyPreset(365)" 
-                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 hover:bg-slate-100"
-                            >
-                                1 Year
-                            </button>
-                            <button 
-                                type="button" 
-                                @click="setWarrantyPreset(730)" 
-                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 hover:bg-slate-100"
-                            >
-                                2 Years
+                                {{ wp.label }}
                             </button>
                         </div>
                     </div>
@@ -738,6 +865,28 @@ function submit() {
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                                 </svg>
                                 <span>Generate Combinations</span>
+                            </button>
+                        </div>
+
+                        <!-- Quick Presets -->
+                        <div class="flex items-center flex-wrap gap-2 text-xs pt-1">
+                            <span class="text-slate-500 text-[11px] font-semibold">Quick Presets:</span>
+                            <button
+                                v-for="preset in VARIANT_QUICK_PRESETS"
+                                :key="preset.key"
+                                type="button"
+                                @click="loadOptionPreset(preset.key)"
+                                class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-300 text-[11px] font-medium transition cursor-pointer"
+                            >
+                                {{ preset.label }}
+                            </button>
+                            <button
+                                v-if="variantOptions.length > 0"
+                                type="button"
+                                @click="variantOptions = []"
+                                class="px-2 py-0.5 rounded-md text-rose-600 hover:text-rose-800 text-[11px] font-medium transition cursor-pointer ml-auto"
+                            >
+                                Clear Options
                             </button>
                         </div>
 

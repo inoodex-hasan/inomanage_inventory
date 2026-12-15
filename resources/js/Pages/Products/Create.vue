@@ -9,6 +9,8 @@ import BarcodeCameraModal from '@/Components/BarcodeCameraModal.vue';
 import SerialInputManager from '@/Components/SerialInputManager.vue';
 import { useBarcodeScanner } from '@/Composables/useBarcodeScanner';
 import { playScanSuccess, playScanError } from '@/Utils/sound';
+import { PRODUCT_UNIT_GROUPS } from '@/Utils/productUnits';
+import { VARIANT_QUICK_PRESETS, WARRANTY_PRESETS } from '@/Utils/productPresets';
 
 const props = defineProps({
     categories: Array,
@@ -34,6 +36,8 @@ const form = useForm({
     is_serialized: false,
     is_active: true,
     image: null,
+    images: [],
+    primary_image_index: 0,
     description: '',
     initial_warehouse_id: props.defaultWarehouseId || '',
     initial_stock_quantity: 0,
@@ -59,13 +63,51 @@ function openVariantSerialModal(variant) {
     isVariantSerialModalOpen.value = true;
 }
 
-const imagePreview = ref(null);
+const imagePreviews = ref([]);
+const imageInputRef = ref(null);
 
 function handleImageChange(e) {
-    const file = e.target.files[0];
-    if (file) {
-        form.image = file;
-        imagePreview.value = URL.createObjectURL(file);
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    const remainingSlots = Math.max(0, 10 - form.images.length);
+    const toAdd = files.slice(0, remainingSlots);
+
+    toAdd.forEach((file) => {
+        form.images.push(file);
+        imagePreviews.value.push({
+            url: URL.createObjectURL(file),
+            name: file.name,
+        });
+    });
+
+    if (form.images.length > 0 && form.primary_image_index >= form.images.length) {
+        form.primary_image_index = 0;
+    }
+
+    if (imageInputRef.value) {
+        imageInputRef.value.value = '';
+    }
+}
+
+function setPrimaryImage(idx) {
+    form.primary_image_index = idx;
+}
+
+function removeNewImage(idx) {
+    const preview = imagePreviews.value[idx];
+    if (preview?.url) {
+        URL.revokeObjectURL(preview.url);
+    }
+    form.images.splice(idx, 1);
+    imagePreviews.value.splice(idx, 1);
+
+    if (form.images.length === 0) {
+        form.primary_image_index = 0;
+    } else if (form.primary_image_index === idx) {
+        form.primary_image_index = 0;
+    } else if (form.primary_image_index > idx) {
+        form.primary_image_index--;
     }
 }
 
@@ -240,20 +282,12 @@ function toggleVariants() {
 }
 
 function loadOptionPreset(presetKey) {
-    if (presetKey === 'apparel') {
-        variantOptions.value = [
-            { name: 'Color', values: ['Black', 'White', 'Blue'] },
-            { name: 'Size', values: ['S', 'M', 'L', 'XL'] },
-        ];
-    } else if (presetKey === 'storage') {
-        variantOptions.value = [
-            { name: 'Storage', values: ['64GB', '128GB', '256GB', '512GB'] },
-        ];
-    } else if (presetKey === 'ram_storage') {
-        variantOptions.value = [
-            { name: 'RAM', values: ['8GB', '16GB'] },
-            { name: 'Storage', values: ['256GB', '512GB', '1TB'] },
-        ];
+    const preset = VARIANT_QUICK_PRESETS.find(p => p.key === presetKey);
+    if (preset) {
+        variantOptions.value = preset.options.map(o => ({
+            name: o.name,
+            values: [...o.values],
+        }));
     }
 }
 
@@ -490,7 +524,9 @@ function submit() {
         }
     }
 
-    form.post(route('products.store'));
+    form.post(route('products.store'), {
+        forceFormData: true,
+    });
 }
 </script>
 
@@ -533,27 +569,60 @@ required
                         <p v-if="form.errors.name" class="text-[11px] text-rose-600 mt-1">{{ form.errors.name }}</p>
                     </div>
 
-                    <!-- Product Image Upload -->
+                    <!-- Product Images Upload (Multiple) -->
                     <div class="md:col-span-2 pt-1">
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Product Photo / Thumbnail</label>
-                        <div class="flex items-center gap-4">
-                            <div class="w-16 h-16 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
-                                <img v-if="imagePreview" :src="imagePreview" alt="Preview" class="w-full h-full object-cover" />
-                                <svg v-else class="w-6 h-6 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                </svg>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-xs font-semibold text-slate-700">Product Photos (Multiple, max 10)</label>
+                            <span class="text-[11px] text-slate-400">{{ imagePreviews.length }}/10 selected</span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-3">
+                            <div
+                                v-for="(img, idx) in imagePreviews"
+                                :key="idx"
+                                class="relative group w-20 h-20 rounded-xl border overflow-hidden bg-slate-50 shrink-0"
+                                :class="form.primary_image_index === idx ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-slate-200'"
+                            >
+                                <img :src="img.url" :alt="img.name" class="w-full h-full object-cover" />
+                                <button
+                                    type="button"
+                                    @click="removeNewImage(idx)"
+                                    title="Remove photo"
+                                    class="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center opacity-90 hover:opacity-100 shadow-xs cursor-pointer"
+                                >&times;</button>
+                                <button
+                                    type="button"
+                                    @click="setPrimaryImage(idx)"
+                                    class="absolute bottom-0 inset-x-0 py-0.5 text-[9px] font-bold uppercase tracking-wider text-center cursor-pointer transition-colors"
+                                    :class="form.primary_image_index === idx ? 'bg-indigo-600 text-white' : 'bg-slate-900/65 text-white hover:bg-indigo-600'"
+                                >
+                                    {{ form.primary_image_index === idx ? 'Primary' : 'Set Primary' }}
+                                </button>
                             </div>
-                            <div class="flex-1">
+
+                            <label
+                                v-if="imagePreviews.length < 10"
+                                class="w-20 h-20 rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50/40 flex flex-col items-center justify-center cursor-pointer transition-colors shrink-0"
+                            >
+                                <svg class="w-5 h-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                                </svg>
+                                <span class="text-[10px] font-semibold text-slate-500 mt-0.5">Add Photos</span>
                                 <input
+                                    ref="imageInputRef"
                                     type="file"
                                     accept="image/*"
+                                    multiple
                                     @change="handleImageChange"
-                                    class="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
+                                    class="hidden"
                                 />
-                                <p class="text-[11px] text-slate-400 mt-1">PNG, JPG, or WebP up to 3MB. Displayed on the POS terminal cards.</p>
-                                <p v-if="form.errors.image" class="text-[11px] text-rose-600 mt-0.5">{{ form.errors.image }}</p>
-                            </div>
+                            </label>
                         </div>
+
+                        <p class="text-[11px] text-slate-400 mt-1.5">PNG, JPG, or WebP up to 3MB each (auto-converted to WebP). Click a photo to set it as Primary.</p>
+                        <p v-if="form.errors.images || form.errors['images.0'] || form.errors.image" class="text-[11px] text-rose-600 mt-0.5">
+                            {{ form.errors.images || form.errors['images.0'] || form.errors.image }}
+                        </p>
                     </div>
 
                     <!-- SKU with Auto Generator -->
@@ -676,12 +745,11 @@ required
                             v-model="form.unit" 
                             class="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 uppercase"
                         >
-                            <option value="pcs">Pieces (PCS)</option>
-                            <option value="box">Box (BOX)</option>
-                            <option value="set">Set (SET)</option>
-                            <option value="kg">Kilogram (KG)</option>
-                            <option value="m">Meter (M)</option>
-                            <option value="pkt">Packet (PKT)</option>
+                            <optgroup v-for="group in PRODUCT_UNIT_GROUPS" :key="group.label" :label="group.label">
+                                <option v-for="u in group.options" :key="u.value" :value="u.value">
+                                    {{ u.label }}
+                                </option>
+                            </optgroup>
                         </select>
                     </div>
                 </div>
@@ -743,33 +811,22 @@ required
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Warranty Coverage (Days)</label>
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center flex-wrap gap-2">
                             <input 
                                 type="number" 
                                 v-model="form.warranty_days" 
                                 min="0"
                                 class="w-28 px-3 py-2 rounded-xl text-xs font-mono border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                             />
-                            <button 
-                                type="button" 
-                                @click="setWarrantyPreset(0)" 
-                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 hover:bg-slate-100"
+                            <button
+                                v-for="wp in WARRANTY_PRESETS"
+                                :key="wp.days"
+                                type="button"
+                                @click="setWarrantyPreset(wp.days)"
+                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer"
+                                :class="Number(form.warranty_days) === wp.days ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 hover:bg-slate-100 text-slate-700'"
                             >
-                                None
-                            </button>
-                            <button 
-                                type="button" 
-                                @click="setWarrantyPreset(365)" 
-                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 hover:bg-slate-100"
-                            >
-                                1 Year
-                            </button>
-                            <button 
-                                type="button" 
-                                @click="setWarrantyPreset(730)" 
-                                class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 hover:bg-slate-100"
-                            >
-                                2 Years
+                                {{ wp.label }}
                             </button>
                         </div>
                     </div>
@@ -921,25 +978,13 @@ required
                         <div class="flex items-center flex-wrap gap-2 text-xs pt-1">
                             <span class="text-slate-500 text-[11px] font-semibold">Quick Presets:</span>
                             <button
+                                v-for="preset in VARIANT_QUICK_PRESETS"
+                                :key="preset.key"
                                 type="button"
-                                @click="loadOptionPreset('apparel')"
+                                @click="loadOptionPreset(preset.key)"
                                 class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-300 text-[11px] font-medium transition cursor-pointer"
                             >
-                                + Color & Size
-                            </button>
-                            <button
-                                type="button"
-                                @click="loadOptionPreset('storage')"
-                                class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-300 text-[11px] font-medium transition cursor-pointer"
-                            >
-                                + Storage
-                            </button>
-                            <button
-                                type="button"
-                                @click="loadOptionPreset('ram_storage')"
-                                class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:border-indigo-300 text-[11px] font-medium transition cursor-pointer"
-                            >
-                                + RAM & Storage
+                                {{ preset.label }}
                             </button>
                             <button
                                 v-if="variantOptions.length > 0"

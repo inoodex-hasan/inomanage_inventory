@@ -630,6 +630,9 @@ class PdfDocumentController extends Controller
             ],
         };
 
+        $rawCurrency = $team->currency_symbol ?? '৳';
+        $currencySymbol = $rawCurrency === '৳' ? 'Tk' : $rawCurrency;
+
         $pdf = PDF::loadView('pdf.barcode-labels', [
             'team' => $team,
             'product' => $product,
@@ -642,7 +645,7 @@ class PdfDocumentController extends Controller
             'size' => $size,
             'showPrice' => $showPrice,
             'showCompany' => $showCompany,
-            'currencySymbol' => $team->currency_symbol ?? '৳',
+            'currencySymbol' => $currencySymbol,
         ], [], array_merge($pdfConfig, [
             'title' => "Barcode-{$code}",
             'autoScriptToLang' => false,

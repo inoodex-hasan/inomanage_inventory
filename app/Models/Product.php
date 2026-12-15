@@ -115,6 +115,14 @@ class Product extends Model
         return $this->hasMany(ProductSerial::class);
     }
 
+    public function images(): HasMany
+    {
+        return $this->hasMany(ProductImage::class)
+            ->orderByDesc('is_primary')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
     /**
      * Total stock across all warehouses for this product.
      */

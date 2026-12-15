@@ -6,11 +6,13 @@ use App\Exports\ProductsExport;
 use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\StockLevel;
 use App\Models\Warehouse;
 use App\Services\BarcodeService;
 use App\Services\CatalogImportExportService;
+use App\Services\ImageService;
 use App\Services\SerialService;
 use App\Services\StockService;
 use App\Services\SubscriptionService;
@@ -37,6 +39,7 @@ class ProductController extends Controller
             ->with([
                 'category',
                 'brand',
+                'images',
                 'variants' => fn ($q) => $q->withSum('stockLevels as total_stock', 'quantity'),
             ])
             ->withSum('stockLevels as total_stock', 'quantity')
@@ -145,6 +148,9 @@ class ProductController extends Controller
             'is_serialized' => 'boolean',
             'is_active' => 'boolean',
             'image' => 'nullable|image|max:3072',
+            'images' => 'nullable|array|max:10',
+            'images.*' => 'image|max:3072',
+            'primary_image_index' => 'nullable|integer|min:0',
             'description' => 'nullable|string|max:1000',
             'initial_warehouse_id' => ['nullable', Rule::exists('warehouses', 'id')->where('team_id', $teamId)],
             'initial_stock_quantity' => 'nullable|numeric|min:0',
@@ -222,14 +228,45 @@ class ProductController extends Controller
             }
         }
 
-        unset($validated['initial_warehouse_id'], $validated['initial_stock_quantity'], $validated['initial_serials'], $validated['variants']);
+        $primaryImageIndex = (int) ($validated['primary_image_index'] ?? 0);
+        unset($validated['initial_warehouse_id'], $validated['initial_stock_quantity'], $validated['initial_serials'], $validated['variants'], $validated['images'], $validated['primary_image_index']);
 
-        if ($request->hasFile('image')) {
-            $validated['image'] = app(\App\Services\ImageService::class)->storeAsWebp($request->file('image'), "products/{$teamId}");
+        $imageService = app(ImageService::class);
+        $uploadedFiles = $request->file('images', []);
+        if (!is_array($uploadedFiles)) {
+            $uploadedFiles = [];
+        }
+        if ($request->hasFile('image') && empty($uploadedFiles)) {
+            $uploadedFiles = [$request->file('image')];
         }
 
-        $product = DB::transaction(function () use ($validated, $hasVariants, $variants, $initialWarehouseId, $initialStockQty, $initialSerials, $stockService, $serialService, $teamId) {
+        $storedPaths = [];
+        foreach ($uploadedFiles as $file) {
+            if ($file && $file->isValid()) {
+                $storedPaths[] = $imageService->storeAsWebp($file, "products/{$teamId}");
+            }
+        }
+
+        if (!empty($storedPaths)) {
+            $primaryIdx = isset($storedPaths[$primaryImageIndex]) ? $primaryImageIndex : 0;
+            $validated['image'] = $storedPaths[$primaryIdx];
+        }
+
+        $product = DB::transaction(function () use ($validated, $hasVariants, $variants, $initialWarehouseId, $initialStockQty, $initialSerials, $stockService, $serialService, $teamId, $storedPaths, $primaryImageIndex) {
             $product = Product::create($validated);
+
+            if (!empty($storedPaths)) {
+                $primaryIdx = isset($storedPaths[$primaryImageIndex]) ? $primaryImageIndex : 0;
+                foreach ($storedPaths as $idx => $path) {
+                    ProductImage::create([
+                        'team_id' => $teamId,
+                        'product_id' => $product->id,
+                        'path' => $path,
+                        'is_primary' => $idx === $primaryIdx,
+                        'sort_order' => $idx,
+                    ]);
+                }
+            }
 
             if ($hasVariants && !empty($variants)) {
                 foreach ($variants as $vData) {
@@ -305,7 +342,10 @@ class ProductController extends Controller
         $teamId = Auth::user()->current_team_id;
         abort_if($product->team_id !== $teamId, 403);
 
-        $product->load(['variants' => fn ($q) => $q->withSum('stockLevels as total_stock', 'quantity')]);
+        $product->load([
+            'images',
+            'variants' => fn ($q) => $q->withSum('stockLevels as total_stock', 'quantity'),
+        ]);
 
         $categories = ProductCategory::where('team_id', $teamId)->orderBy('name')->get();
         $brands = Brand::where('team_id', $teamId)->orderBy('name')->get();
@@ -353,6 +393,12 @@ class ProductController extends Controller
             'is_active' => 'boolean',
             'image' => 'nullable|image|max:3072',
             'remove_image' => 'nullable|boolean',
+            'images' => 'nullable|array|max:10',
+            'images.*' => 'image|max:3072',
+            'removed_image_ids' => 'nullable|array',
+            'removed_image_ids.*' => 'integer',
+            'primary_image_id' => 'nullable|integer',
+            'primary_new_image_index' => 'nullable|integer|min:0',
             'description' => 'nullable|string|max:1000',
             'variants' => 'nullable|array',
             'variants.*.id' => 'nullable|integer',
@@ -398,7 +444,13 @@ class ProductController extends Controller
         $validated['is_serialized'] = $validated['is_serialized'] ?? false;
         $validated['is_active'] = $validated['is_active'] ?? true;
 
-        if ($request->boolean('remove_image')) {
+        $imageService = app(ImageService::class);
+        $removedImageIds = array_map('intval', $validated['removed_image_ids'] ?? []);
+        $primaryImageId = isset($validated['primary_image_id']) ? (int) $validated['primary_image_id'] : null;
+        $primaryNewImageIndex = isset($validated['primary_new_image_index']) ? (int) $validated['primary_new_image_index'] : null;
+        $removeLegacyImage = $request->boolean('remove_image');
+
+        if ($removeLegacyImage) {
             if ($product->image) {
                 \Illuminate\Support\Facades\Storage::disk('public')->delete($product->image);
             }
@@ -407,15 +459,94 @@ class ProductController extends Controller
             if ($product->image) {
                 \Illuminate\Support\Facades\Storage::disk('public')->delete($product->image);
             }
-            $validated['image'] = app(\App\Services\ImageService::class)->storeAsWebp($request->file('image'), "products/{$teamId}");
+            $validated['image'] = $imageService->storeAsWebp($request->file('image'), "products/{$teamId}");
         } else {
             unset($validated['image']);
         }
 
-        unset($validated['remove_image'], $validated['variants']);
+        $newUploadedFiles = $request->file('images', []);
+        if (!is_array($newUploadedFiles)) {
+            $newUploadedFiles = [];
+        }
+        $newStoredPaths = [];
+        foreach ($newUploadedFiles as $file) {
+            if ($file && $file->isValid()) {
+                $newStoredPaths[] = $imageService->storeAsWebp($file, "products/{$teamId}");
+            }
+        }
 
-        DB::transaction(function () use ($product, $validated, $hasVariants, $variants, $teamId) {
+        unset(
+            $validated['remove_image'],
+            $validated['variants'],
+            $validated['images'],
+            $validated['removed_image_ids'],
+            $validated['primary_image_id'],
+            $validated['primary_new_image_index']
+        );
+
+        DB::transaction(function () use ($product, $validated, $hasVariants, $variants, $teamId, $removedImageIds, $newStoredPaths, $primaryImageId, $primaryNewImageIndex, $removeLegacyImage) {
             $product->update($validated);
+
+            // If a legacy product had $product->image without ProductImage rows, migrate it into ProductImage if not explicitly removed
+            if (!$removeLegacyImage && !empty($product->image) && !$product->images()->exists() && empty($validated['image'])) {
+                ProductImage::create([
+                    'team_id' => $teamId,
+                    'product_id' => $product->id,
+                    'path' => $product->image,
+                    'is_primary' => true,
+                    'sort_order' => 0,
+                ]);
+            }
+
+            if (!empty($removedImageIds)) {
+                $toDelete = ProductImage::where('product_id', $product->id)
+                    ->where('team_id', $teamId)
+                    ->whereIn('id', $removedImageIds)
+                    ->get();
+                foreach ($toDelete as $img) {
+                    \Illuminate\Support\Facades\Storage::disk('public')->delete($img->path);
+                    $img->delete();
+                }
+            }
+
+            $createdImages = [];
+            if (!empty($newStoredPaths)) {
+                $nextOrder = ((int) $product->images()->max('sort_order')) + 1;
+                foreach ($newStoredPaths as $idx => $path) {
+                    $createdImages[$idx] = ProductImage::create([
+                        'team_id' => $teamId,
+                        'product_id' => $product->id,
+                        'path' => $path,
+                        'is_primary' => false,
+                        'sort_order' => $nextOrder + $idx,
+                    ]);
+                }
+            }
+
+            // Determine primary image across remaining + newly added images
+            $allImages = ProductImage::where('product_id', $product->id)
+                ->where('team_id', $teamId)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get();
+
+            if ($allImages->isNotEmpty()) {
+                $chosenPrimary = null;
+                if ($primaryNewImageIndex !== null && isset($createdImages[$primaryNewImageIndex])) {
+                    $chosenPrimary = $createdImages[$primaryNewImageIndex];
+                } elseif ($primaryImageId !== null) {
+                    $chosenPrimary = $allImages->firstWhere('id', $primaryImageId);
+                }
+                if (!$chosenPrimary) {
+                    $chosenPrimary = $allImages->firstWhere('is_primary', true) ?? $allImages->first();
+                }
+
+                ProductImage::where('product_id', $product->id)->update(['is_primary' => false]);
+                $chosenPrimary->update(['is_primary' => true]);
+                $product->update(['image' => $chosenPrimary->path]);
+            } elseif (!empty($removedImageIds)) {
+                $product->update(['image' => null]);
+            }
 
             if ($hasVariants) {
                 $savedIds = [];
