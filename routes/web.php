@@ -140,7 +140,9 @@ Route::middleware([
     Route::put('/products/brands/{brand}', [BrandController::class, 'update'])->name('products.brands.update');
     Route::delete('/products/brands/{brand}', [BrandController::class, 'destroy'])->name('products.brands.destroy');
 
+    Route::get('/products/generate-barcode', [ProductController::class, 'generateBarcode'])->name('products.generate-barcode');
     Route::get('/products/lookup-barcode', [ProductController::class, 'lookupBarcode'])->name('products.lookup-barcode');
+    Route::get('/products/{product}/barcode-labels', [PdfDocumentController::class, 'productBarcodeLabels'])->name('products.barcode-labels');
     Route::get('/products/{product}/edit', [ProductController::class, 'edit'])->name('products.edit');
     Route::put('/products/{product}', [ProductController::class, 'update'])->name('products.update');
     Route::post('/products/{product}', [ProductController::class, 'update'])->name('products.update.post');

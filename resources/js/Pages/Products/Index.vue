@@ -40,6 +40,46 @@ const deletingProduct = ref(null);
 const isDeleting = ref(false);
 const isInspectLoading = ref(false);
 
+// Barcode Label Print Modal
+const isLabelModalOpen = ref(false);
+const labelProduct = ref(null);
+const labelForm = ref({
+    variant_id: '',
+    qty: 1,
+    size: 'thermal_50x25',
+    show_price: true,
+    show_company: true,
+});
+
+function openLabelModal(prod) {
+    if (!prod) return;
+    labelProduct.value = prod;
+    labelForm.value = {
+        variant_id: prod.has_variants && prod.variants?.length ? prod.variants[0].id : '',
+        qty: 1,
+        size: 'thermal_50x25',
+        show_price: true,
+        show_company: true,
+    };
+    isLabelModalOpen.value = true;
+}
+
+function submitLabelPrint() {
+    if (!labelProduct.value) return;
+    const params = {
+        qty: Math.max(1, Math.min(200, Number(labelForm.value.qty) || 1)),
+        size: labelForm.value.size,
+        show_price: labelForm.value.show_price ? 1 : 0,
+        show_company: labelForm.value.show_company ? 1 : 0,
+    };
+    if (labelForm.value.variant_id) {
+        params.variant_id = labelForm.value.variant_id;
+    }
+    const url = route('products.barcode-labels', { product: labelProduct.value.id, ...params });
+    window.open(url, '_blank');
+    isLabelModalOpen.value = false;
+}
+
 // Barcode Scanning & Quick Inspection
 const isCameraModalOpen = ref(false);
 
@@ -603,6 +643,18 @@ function submitImport() {
                                                 <span>Inspect Stock</span>
                                             </button>
 
+                                            <button 
+                                                v-if="prod.barcode || prod.sku"
+                                                @click="openLabelModal(prod)" 
+                                                type="button"
+                                                class="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-indigo-600 rounded-lg transition text-left"
+                                            >
+                                                <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                                </svg>
+                                                <span>Print Barcode Labels</span>
+                                            </button>
+
                                             <Link 
                                                 :href="route('products.edit', prod.id)" 
                                                 class="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded-lg transition"
@@ -737,16 +789,25 @@ function submitImport() {
                                 <div class="font-mono text-xs font-bold text-slate-800 tracking-wider mt-0.5 truncate">{{ inspectedBarcodeValue }}</div>
                             </div>
                         </div>
-                        <button
-                            type="button"
-                            @click="printBarcode"
-                            class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition cursor-pointer shrink-0"
-                        >
-                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                            </svg>
-                            <span>Print Sticker</span>
-                        </button>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                @click="openLabelModal(inspectedProduct)"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition cursor-pointer"
+                            >
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                                </svg>
+                                <span>Print Labels PDF</span>
+                            </button>
+                            <button
+                                type="button"
+                                @click="printBarcode"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold transition cursor-pointer"
+                            >
+                                <span>Quick Sticker</span>
+                            </button>
+                        </div>
                     </div>
 
                     <div v-if="inspectedLevels.length > 0" class="overflow-x-auto">
@@ -984,5 +1045,74 @@ class="flex-1 px-3 py-1.5 rounded-lg text-xs border border-slate-200 focus:borde
             v-model:open="isCameraModalOpen"
             @scan="handleBarcodeScanned"
         />
+
+        <!-- Print Barcode Labels Modal -->
+        <Modal :show="isLabelModalOpen" @close="isLabelModalOpen = false" max-width="md">
+            <div class="p-6">
+                <h3 class="text-base font-bold text-slate-900">Print Barcode Labels</h3>
+                <p v-if="labelProduct" class="text-xs text-slate-500 mt-0.5">{{ labelProduct.name }} ({{ labelProduct.sku }})</p>
+
+                <form @submit.prevent="submitLabelPrint" class="mt-4 space-y-4">
+                    <div v-if="labelProduct?.has_variants && labelProduct?.variants?.length">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Product / Variant</label>
+                        <select v-model="labelForm.variant_id" class="w-full rounded-xl border-slate-200 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                            <option value="">Parent Product ({{ labelProduct.barcode || labelProduct.sku }})</option>
+                            <option v-for="v in labelProduct.variants" :key="v.id" :value="v.id">
+                                {{ v.name }} ({{ v.barcode || v.sku }})
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Quantity (1–200)</label>
+                            <input
+                                v-model.number="labelForm.qty"
+                                type="number"
+                                min="1"
+                                max="200"
+                                required
+                                class="w-full rounded-xl border-slate-200 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                            />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Label Size</label>
+                            <select v-model="labelForm.size" class="w-full rounded-xl border-slate-200 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                <option value="thermal_50x25">50 × 25 mm Thermal</option>
+                                <option value="thermal_38x25">38 × 25 mm Thermal</option>
+                                <option value="a4_sheet">A4 Sheet (3 Columns)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-5 pt-1">
+                        <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                            <input v-model="labelForm.show_price" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                            <span>Show Price</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                            <input v-model="labelForm.show_company" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                            <span>Show Store Name</span>
+                        </label>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                        <button
+                            type="button"
+                            @click="isLabelModalOpen = false"
+                            class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            class="px-5 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl hover:bg-indigo-700 transition-colors"
+                        >
+                            Generate PDF
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </Modal>
     </AppLayout>
 </template>

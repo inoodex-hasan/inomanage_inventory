@@ -221,7 +221,7 @@ class CatalogImportExportService
             $costPrice = ($costIdx !== false && isset($row[$costIdx]) && is_numeric(trim($row[$costIdx]))) ? (float) trim($row[$costIdx]) : 0.00;
             $sellingPrice = ($sellingIdx !== false && isset($row[$sellingIdx]) && is_numeric(trim($row[$sellingIdx]))) ? (float) trim($row[$sellingIdx]) : 0.00;
             $reorderLevel = ($reorderIdx !== false && isset($row[$reorderIdx]) && is_numeric(trim($row[$reorderIdx]))) ? (int) trim($row[$reorderIdx]) : 0;
-            $barcode = ($barcodeIdx !== false && isset($row[$barcodeIdx])) ? trim($row[$barcodeIdx]) : null;
+            $barcode = ($barcodeIdx !== false && isset($row[$barcodeIdx])) ? (trim($row[$barcodeIdx]) ?: null) : null;
             $description = ($descIdx !== false && isset($row[$descIdx])) ? trim($row[$descIdx]) : null;
             $initialStock = ($stockIdx !== false && isset($row[$stockIdx]) && is_numeric(trim($row[$stockIdx]))) ? (float) trim($row[$stockIdx]) : 0.0;
 
@@ -263,6 +263,24 @@ class CatalogImportExportService
                         ->where('team_id', $teamId)
                         ->where('sku', $sku)
                         ->first();
+
+                    if ($barcode !== null) {
+                        $duplicateProduct = Product::withoutGlobalScopes()
+                            ->withTrashed()
+                            ->where('team_id', $teamId)
+                            ->where('barcode', $barcode)
+                            ->when($product, fn ($q) => $q->where('id', '!=', $product->id))
+                            ->exists();
+                        $duplicateVariant = \App\Models\ProductVariant::withoutGlobalScopes()
+                            ->withTrashed()
+                            ->where('team_id', $teamId)
+                            ->where('barcode', $barcode)
+                            ->exists();
+
+                        if ($duplicateProduct || $duplicateVariant) {
+                            throw new \RuntimeException("Barcode '{$barcode}' is already in use.");
+                        }
+                    }
 
                     if ($product) {
                         $product->update([

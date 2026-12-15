@@ -85,11 +85,18 @@ const brandsList = ref([...props.brands]);
 const isCameraModalOpen = ref(false);
 const barcodeWarning = ref('');
 
-function generateBarcode() {
-    const rand = Math.floor(100000000 + Math.random() * 900000000);
-    form.barcode = `890${rand}`;
-    playScanSuccess();
-    checkBarcodeDuplicate(form.barcode);
+async function generateBarcode() {
+    try {
+        const res = await axios.get(route('products.generate-barcode'));
+        form.barcode = res.data.barcode;
+        playScanSuccess();
+        barcodeWarning.value = '';
+    } catch (e) {
+        const rand = Math.floor(100000 + Math.random() * 900000);
+        form.barcode = `IN0000${rand}`;
+        playScanSuccess();
+        checkBarcodeDuplicate(form.barcode);
+    }
 }
 
 async function checkBarcodeDuplicate(code) {

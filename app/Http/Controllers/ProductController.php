@@ -9,6 +9,7 @@ use App\Models\ProductCategory;
 use App\Models\ProductVariant;
 use App\Models\StockLevel;
 use App\Models\Warehouse;
+use App\Services\BarcodeService;
 use App\Services\CatalogImportExportService;
 use App\Services\SerialService;
 use App\Services\StockService;
@@ -123,10 +124,15 @@ class ProductController extends Controller
             }
         }
 
+        if ($request->has('barcode')) {
+            $trimmedBarcode = trim((string) $request->input('barcode'));
+            $request->merge(['barcode' => $trimmedBarcode !== '' ? $trimmedBarcode : null]);
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'sku' => ['required', 'string', 'max:100', Rule::unique('products', 'sku')->where('team_id', $teamId)],
-            'barcode' => 'nullable|string|max:100',
+            'barcode' => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->where('team_id', $teamId)],
             'category_id' => ['nullable', Rule::exists('product_categories', 'id')->where('team_id', $teamId)],
             'brand_id' => ['nullable', Rule::exists('brands', 'id')->where('team_id', $teamId)],
             'unit' => 'required|string|max:30',
@@ -172,6 +178,10 @@ class ProductController extends Controller
             if ($existingVariant) {
                 return redirect()->back()->withErrors(['variants' => "Variant SKU '{$existingVariant->sku}' is already in use by another product."]);
             }
+        }
+
+        if ($barcodeError = $this->validateCrossTableBarcodes($teamId, $validated['barcode'] ?? null, $variants)) {
+            return redirect()->back()->withErrors($barcodeError);
         }
 
         $validated['team_id'] = $teamId;
@@ -321,10 +331,15 @@ class ProductController extends Controller
             }
         }
 
+        if ($request->has('barcode')) {
+            $trimmedBarcode = trim((string) $request->input('barcode'));
+            $request->merge(['barcode' => $trimmedBarcode !== '' ? $trimmedBarcode : null]);
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'sku' => ['required', 'string', 'max:100', Rule::unique('products', 'sku')->ignore($product->id)->where('team_id', $teamId)],
-            'barcode' => 'nullable|string|max:100',
+            'barcode' => ['nullable', 'string', 'max:100', Rule::unique('products', 'barcode')->ignore($product->id)->where('team_id', $teamId)],
             'category_id' => ['nullable', Rule::exists('product_categories', 'id')->where('team_id', $teamId)],
             'brand_id' => ['nullable', Rule::exists('brands', 'id')->where('team_id', $teamId)],
             'unit' => 'required|string|max:30',
@@ -371,6 +386,10 @@ class ProductController extends Controller
             if ($existingOther) {
                 return redirect()->back()->withErrors(['variants' => "Variant SKU '{$existingOther->sku}' is already in use by another product."]);
             }
+        }
+
+        if ($barcodeError = $this->validateCrossTableBarcodes($teamId, $validated['barcode'] ?? null, $variants, $product->id)) {
+            return redirect()->back()->withErrors($barcodeError);
         }
 
         $validated['unit_price'] = $validated['selling_price'];
@@ -437,12 +456,14 @@ class ProductController extends Controller
                     $savedIds[] = $newVariant->id;
                 }
 
-                // Soft-delete removed variants
-                ProductVariant::where('product_id', $product->id)
-                    ->whereNotIn('id', $savedIds)
-                    ->delete();
+                // Clear barcodes and soft-delete removed variants
+                $removedQuery = ProductVariant::where('product_id', $product->id)
+                    ->whereNotIn('id', $savedIds);
+                (clone $removedQuery)->update(['barcode' => null]);
+                $removedQuery->delete();
             } else {
-                // If previously had variants, soft-delete them
+                // If previously had variants, clear barcodes and soft-delete them
+                $product->variants()->update(['barcode' => null]);
                 $product->variants()->delete();
             }
         });
@@ -463,9 +484,21 @@ class ProductController extends Controller
             return redirect()->back()->with('error', "Cannot delete '{$product->name}' because active stock exists in one or more warehouses.");
         }
 
+        $product->variants()->update(['barcode' => null]);
+        $product->variants()->delete();
+        $product->update(['barcode' => null]);
         $product->delete();
 
         return redirect()->route('products.index')->with('success', "Product '{$product->name}' deleted successfully.");
+    }
+
+    public function generateBarcode(BarcodeService $barcodeService)
+    {
+        $teamId = (int) (Auth::user()->current_team_id ?? Auth::user()->currentTeam?->id);
+
+        return response()->json([
+            'barcode' => $barcodeService->generateUniqueForTeam($teamId),
+        ]);
     }
 
     public function lookupBarcode(Request $request)
@@ -562,8 +595,7 @@ class ProductController extends Controller
         $barcodeSvg = null;
         if ($barcodeValue) {
             try {
-                $generator = new \Picqer\Barcode\BarcodeGeneratorSVG();
-                $barcodeSvg = $generator->getBarcode($barcodeValue, $generator::TYPE_CODE_128, 2, 45);
+                $barcodeSvg = app(BarcodeService::class)->renderSvg($barcodeValue);
             } catch (\Throwable $e) {
                 $barcodeSvg = null;
             }
@@ -606,5 +638,54 @@ class ProductController extends Controller
         $result = $service->importCsv($file->getRealPath(), $teamId, $warehouseId);
 
         return redirect()->back()->with('success', "Import complete: {$result['imported']} imported, {$result['updated']} updated, {$result['failed']} failed.");
+    }
+
+    private function validateCrossTableBarcodes(int $teamId, ?string $productBarcode, array $variants, ?int $ignoreProductId = null): ?array
+    {
+        if ($productBarcode !== null) {
+            $usedByVariant = ProductVariant::withTrashed()
+                ->where('team_id', $teamId)
+                ->where('barcode', $productBarcode)
+                ->exists();
+            if ($usedByVariant) {
+                return ['barcode' => "Barcode '{$productBarcode}' is already used by a product variant."];
+            }
+        }
+
+        $seenVariantBarcodes = [];
+        foreach ($variants as $vData) {
+            $vBarcode = trim((string) ($vData['barcode'] ?? ''));
+            if ($vBarcode === '') {
+                continue;
+            }
+            if ($productBarcode !== null && $vBarcode === $productBarcode) {
+                return ['variants' => "Variant barcode '{$vBarcode}' cannot be identical to the parent product barcode."];
+            }
+            if (in_array($vBarcode, $seenVariantBarcodes, true)) {
+                return ['variants' => "Duplicate variant barcode '{$vBarcode}' within this product."];
+            }
+            $seenVariantBarcodes[] = $vBarcode;
+
+            $usedByProduct = Product::withTrashed()
+                ->where('team_id', $teamId)
+                ->where('barcode', $vBarcode)
+                ->when($ignoreProductId, fn ($q) => $q->where('id', '!=', $ignoreProductId))
+                ->exists();
+            if ($usedByProduct) {
+                return ['variants' => "Variant barcode '{$vBarcode}' is already used by another product."];
+            }
+
+            $variantId = !empty($vData['id']) ? (int) $vData['id'] : null;
+            $usedByOtherVariant = ProductVariant::withTrashed()
+                ->where('team_id', $teamId)
+                ->where('barcode', $vBarcode)
+                ->when($variantId, fn ($q) => $q->where('id', '!=', $variantId))
+                ->exists();
+            if ($usedByOtherVariant) {
+                return ['variants' => "Variant barcode '{$vBarcode}' is already used by another product variant."];
+            }
+        }
+
+        return null;
     }
 }

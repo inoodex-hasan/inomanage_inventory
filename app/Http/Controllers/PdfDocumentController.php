@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\PurchaseOrder;
 use App\Models\SalesOrder;
+use App\Services\BarcodeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Mccarlosen\LaravelMpdf\Facades\LaravelMpdf as PDF;
@@ -552,6 +555,101 @@ class PdfDocumentController extends Controller
         ]);
 
         $filename = "BalanceSheet-{$asOfDate}.pdf";
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "inline; filename=\"{$filename}\"",
+        ]);
+    }
+
+    /**
+     * Generate printable barcode labels PDF (thermal 50x25mm, 38x25mm, or A4 sheet).
+     */
+    public function productBarcodeLabels(Request $request, Product $product, BarcodeService $barcodeService)
+    {
+        $user = Auth::user();
+        $product->load('team');
+
+        if (!$user->isSuperAdmin() && (!$product->team || !$user->belongsToTeam($product->team) || $product->team_id !== $user->current_team_id)) {
+            abort(403, 'Unauthorized access to tenant document.');
+        }
+
+        $team = $product->team ?? $user->currentTeam;
+        $qty = max(1, min(200, (int) $request->query('qty', 1)));
+        $size = (string) $request->query('size', 'thermal_50x25');
+        if (!in_array($size, ['thermal_50x25', 'thermal_38x25', 'a4_sheet'], true)) {
+            $size = 'thermal_50x25';
+        }
+
+        $showPrice = $request->boolean('show_price', true);
+        $showCompany = $request->boolean('show_company', true);
+
+        $variant = null;
+        if ($request->filled('variant_id')) {
+            $variant = ProductVariant::where('product_id', $product->id)
+                ->where('team_id', $product->team_id)
+                ->findOrFail((int) $request->query('variant_id'));
+        }
+
+        $code = $variant
+            ? ($variant->barcode ?: ($variant->sku ?: ($product->barcode ?: $product->sku)))
+            : ($product->barcode ?: $product->sku);
+
+        if (!$code) {
+            abort(422, 'Product has no barcode or SKU to print.');
+        }
+
+        $labelName = $variant ? "{$product->name} ({$variant->name})" : $product->name;
+        $price = $variant
+            ? (float) ($variant->unit_price ?: $product->unit_price ?: $product->selling_price ?: 0)
+            : (float) ($product->unit_price ?: $product->selling_price ?: 0);
+
+        $barcodePng = $barcodeService->renderPngBase64($code, 2, 42);
+
+        $pdfConfig = match ($size) {
+            'thermal_38x25' => [
+                'format' => [38, 25],
+                'margin_top' => 1,
+                'margin_bottom' => 1,
+                'margin_left' => 1,
+                'margin_right' => 1,
+            ],
+            'a4_sheet' => [
+                'format' => 'A4',
+                'margin_top' => 8,
+                'margin_bottom' => 8,
+                'margin_left' => 8,
+                'margin_right' => 8,
+            ],
+            default => [
+                'format' => [50, 25],
+                'margin_top' => 1.5,
+                'margin_bottom' => 1.5,
+                'margin_left' => 1.5,
+                'margin_right' => 1.5,
+            ],
+        };
+
+        $pdf = PDF::loadView('pdf.barcode-labels', [
+            'team' => $team,
+            'product' => $product,
+            'variant' => $variant,
+            'labelName' => $labelName,
+            'code' => $code,
+            'barcodePng' => $barcodePng,
+            'price' => $price,
+            'qty' => $qty,
+            'size' => $size,
+            'showPrice' => $showPrice,
+            'showCompany' => $showCompany,
+            'currencySymbol' => $team->currency_symbol ?? '৳',
+        ], [], array_merge($pdfConfig, [
+            'title' => "Barcode-{$code}",
+            'autoScriptToLang' => false,
+            'autoLangToFont' => false,
+        ]));
+
+        $filename = "Barcode-{$code}.pdf";
 
         return response($pdf->output(), 200, [
             'Content-Type' => 'application/pdf',
